@@ -166,52 +166,81 @@ export function initDB(): Promise<void> {
         return;
       }
 
-      pgPool = new pg.Pool({
-        host: sqlHost,
-        user: process.env.SQL_USER,
-        password: process.env.SQL_PASSWORD,
-        database: process.env.SQL_DB_NAME,
-        connectionTimeoutMillis: 3000,
-      });
-
-      pgPool.on('error', (err) => {
-        console.error('Unexpected error on idle SQL pool client:', err.message);
-      });
+      const isUnixSocket = sqlHost.startsWith('/') || sqlHost.includes('/cloudsql/') || sqlHost.includes('.s.PGSQL');
+      const sqlPort = parseInt(String(process.env.SQL_PORT || '5432'), 10) || 5432;
+      const sqlSslCa = (process.env.SQL_SSL_CA || '').replace(/\\n/g, '\n').trim();
+      const pgSsl = isUnixSocket
+        ? false
+        : process.env.SQL_SSL === 'true'
+          ? (sqlSslCa ? { ca: sqlSslCa, rejectUnauthorized: true } : { rejectUnauthorized: false })
+          : undefined;
 
       const adminUser = process.env.SQL_ADMIN_USER || process.env.SQL_USER;
       const adminPassword = process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD;
 
-      const adminPool = new pg.Pool({
-        host: sqlHost,
-        user: adminUser,
-        password: adminPassword,
-        database: process.env.SQL_DB_NAME,
-        connectionTimeoutMillis: 3000,
-      });
+      const ensurePgTable = async () => {
+        const adminPool = new pg.Pool({
+          host: sqlHost,
+          port: isUnixSocket ? undefined : sqlPort,
+          user: adminUser,
+          password: adminPassword,
+          database: process.env.SQL_DB_NAME,
+          ssl: pgSsl,
+          connectionTimeoutMillis: 8000,
+          idleTimeoutMillis: 30000,
+        });
 
-      adminPool.on('error', (err) => {
-        console.warn('Admin SQL pool error:', err.message);
-      });
+        adminPool.on('error', (err) => {
+          console.warn('Admin SQL pool error:', err.message);
+        });
+
+        try {
+          await adminPool.query(`
+            CREATE TABLE IF NOT EXISTS documents (
+              collection VARCHAR(255) NOT NULL,
+              id VARCHAR(255) NOT NULL,
+              data JSONB NOT NULL,
+              created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              PRIMARY KEY (collection, id)
+            );
+          `);
+        } finally {
+          await adminPool.end().catch(() => {});
+        }
+      };
 
       try {
-        await adminPool.query(`
-          CREATE TABLE IF NOT EXISTS documents (
-            collection VARCHAR(255) NOT NULL,
-            id VARCHAR(255) NOT NULL,
-            data JSONB NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (collection, id)
-          );
-        `);
-      } finally {
-        await adminPool.end();
+        await ensurePgTable();
+      } catch (firstErr: any) {
+        const msg = String(firstErr?.message || firstErr || '');
+        if (/Connection terminated|ECONNRESET|EPIPE|timeout/i.test(msg)) {
+          await new Promise((resolve) => setTimeout(resolve, 800));
+          await ensurePgTable();
+        } else {
+          throw firstErr;
+        }
       }
+
+      pgPool = new pg.Pool({
+        host: sqlHost,
+        port: isUnixSocket ? undefined : sqlPort,
+        user: process.env.SQL_USER,
+        password: process.env.SQL_PASSWORD,
+        database: process.env.SQL_DB_NAME,
+        ssl: pgSsl,
+        connectionTimeoutMillis: 8000,
+        idleTimeoutMillis: 30000,
+      });
+
+      pgPool.on('error', (err) => {
+        console.warn('Unexpected error on idle SQL pool client:', err.message);
+      });
 
       dbBackend = 'postgres';
       console.log('Database initialized successfully with PostgreSQL.');
     } catch (error: any) {
-      console.error('Failed to initialize external SQL database. Falling back to local db.json:', error?.message || error);
+      console.warn('External SQL database unavailable; using local db.json storage:', error?.message || error);
       if (mysqlPool) {
         mysqlPool.end().catch(() => {});
         mysqlPool = null;

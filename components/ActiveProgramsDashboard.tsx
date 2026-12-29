@@ -2850,6 +2850,47 @@ const ActiveProgramsDashboard: React.FC<Props> = ({ initialProfileId, activeProg
                                                     </div>
                                                 </div>
 
+                                                {(() => {
+                                                    const directEmailParam = effectiveEmail ? `&email=${encodeURIComponent(effectiveEmail)}` : '';
+                                                    const directFileParam = selectedProfile.clientFileNumber ? `&fileNumber=${encodeURIComponent(selectedProfile.clientFileNumber)}` : '';
+                                                    const directClientUrl = `${externalClientPortalUrl}${directEmailParam}${directFileParam}`;
+                                                    return (
+                                                        <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                                            <div className="min-w-0">
+                                                                <span className="block text-[11px] font-semibold text-slate-600 mb-0.5">
+                                                                    External Client Portal Access Link
+                                                                </span>
+                                                                <code className="block text-xs font-mono text-blue-800 break-all">
+                                                                    {directClientUrl}
+                                                                </code>
+                                                            </div>
+                                                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleCopyCmsPortalLink('client', selectedProfile)}
+                                                                    className="px-2.5 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 rounded-lg text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                                                                >
+                                                                    {cmsCopiedPortalLink === 'client' ? (
+                                                                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                                                    ) : (
+                                                                        <Copy className="w-3.5 h-3.5" />
+                                                                    )}
+                                                                    <span>{cmsCopiedPortalLink === 'client' ? 'Copied' : 'Copy Link'}</span>
+                                                                </button>
+                                                                <a
+                                                                    href={directClientUrl}
+                                                                    target="_blank"
+                                                                    rel="noopener noreferrer"
+                                                                    className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                                                                >
+                                                                    <ExternalLink className="w-3.5 h-3.5 text-sky-300" />
+                                                                    <span>Open Portal</span>
+                                                                </a>
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })()}
+
                                                 {cmsAccessFeedback && (
                                                     <div
                                                         className={`p-3 rounded-lg border text-xs ${
@@ -5640,6 +5681,75 @@ const ActiveProgramsDashboard: React.FC<Props> = ({ initialProfileId, activeProg
                                 onChange={e => setSearchTerm(e.target.value)}
                                 className="w-full pl-9 pr-4 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
                             />
+                        </div>
+                    </div>
+
+                    {/* External Client Portal Access Link Bar */}
+                    <div className="px-5 py-3 bg-slate-50 border-b border-gray-200 flex flex-col xl:flex-row xl:items-center justify-between gap-3 shrink-0">
+                        <div className="min-w-0 space-y-0.5">
+                            <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
+                                <Link2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                                <span>External Client Portal Access Link</span>
+                            </div>
+                            <code className="block text-xs font-mono text-blue-800 break-all">
+                                {externalClientPortalUrl}
+                            </code>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    if (navigator.clipboard) {
+                                        navigator.clipboard.writeText(externalClientPortalUrl).catch(() => {});
+                                    }
+                                    setCmsCopiedPortalLink('client');
+                                    setTimeout(() => setCmsCopiedPortalLink(null), 2000);
+                                }}
+                                className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                            >
+                                {cmsCopiedPortalLink === 'client' ? (
+                                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                )}
+                                <span>{cmsCopiedPortalLink === 'client' ? 'Copied' : 'Copy Link'}</span>
+                            </button>
+                            <a
+                                href={externalClientPortalUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                            >
+                                <ExternalLink className="w-3.5 h-3.5 text-sky-300" />
+                                <span>Open Client Portal</span>
+                            </a>
+                            <a
+                                href={`${externalClientPortalUrl}&view=admin`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-3 py-1.5 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                            >
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                                <span>Admin Login</span>
+                            </a>
+                            <a
+                                href={external0059Url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                            >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span>Program Application</span>
+                            </a>
+                            <a
+                                href={externalHelpdeskUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                            >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span>Helpdesk</span>
+                            </a>
                         </div>
                     </div>
                     

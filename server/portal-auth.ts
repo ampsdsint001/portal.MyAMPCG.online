@@ -30,16 +30,22 @@ export function verifyPortalPassword(password: string, storedHash: unknown): boo
   }
 }
 
+export type PortalTokenRole = 'client' | 'admin';
+
 export interface PortalTokenPayload {
   email: string;
+  role: PortalTokenRole;
+  name?: string;
   iat: number;
   exp: number;
 }
 
-export function issuePortalToken(email: string): string {
+export function issuePortalToken(email: string, role: PortalTokenRole = 'client', name?: string): string {
   const normalizedEmail = email.trim().toLowerCase();
   const payload: PortalTokenPayload = {
     email: normalizedEmail,
+    role,
+    ...(name ? { name: name.trim().slice(0, 120) } : {}),
     iat: Date.now(),
     exp: Date.now() + TOKEN_TTL_MS,
   };
@@ -71,18 +77,27 @@ export function verifyPortalToken(req: Request): PortalTokenPayload | null {
     if (expectedSig.length !== providedSig.length) return null;
     if (!crypto.timingSafeEqual(expectedSig, providedSig)) return null;
 
-    const decoded = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as PortalTokenPayload;
+    const decoded = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as Partial<PortalTokenPayload>;
     if (!decoded?.email || typeof decoded.exp !== 'number' || Date.now() > decoded.exp) {
       return null;
     }
+    const role: PortalTokenRole = decoded.role === 'admin' ? 'admin' : 'client';
     return {
       email: String(decoded.email).trim().toLowerCase(),
-      iat: decoded.iat,
+      role,
+      ...(decoded.name ? { name: String(decoded.name).trim().slice(0, 120) } : {}),
+      iat: Number(decoded.iat || 0),
       exp: decoded.exp,
     };
   } catch {
     return null;
   }
+}
+
+export function verifyPortalAdminToken(req: Request): PortalTokenPayload | null {
+  const payload = verifyPortalToken(req);
+  if (!payload || payload.role !== 'admin') return null;
+  return payload;
 }
 
 // AES-256-GCM key for encrypting sensitive proof-of-identification uploads at rest.

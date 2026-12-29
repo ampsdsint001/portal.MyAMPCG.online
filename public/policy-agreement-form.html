@@ -328,11 +328,16 @@
         const messageContainer = document.getElementById('message-container');
 
         const signaturePad = new SignaturePad(canvas, {
-            backgroundColor: 'rgb(255, 255, 255)'
+            backgroundColor: 'rgb(255, 255, 255)',
+            penColor: '#0a1f44',
+            minWidth: 1.9,
+            maxWidth: 3.6,
+            dotSize: 2.6,
+            velocityFilterWeight: 0.65
         });
 
         function resizeCanvas() {
-            const ratio =  Math.max(window.devicePixelRatio || 1, 1);
+            const ratio = Math.max(window.devicePixelRatio || 1, 2);
             canvas.width = canvas.offsetWidth * ratio;
             canvas.height = canvas.offsetHeight * ratio;
             canvas.getContext("2d").scale(ratio, ratio);

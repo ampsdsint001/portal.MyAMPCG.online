@@ -11,6 +11,7 @@ import {
   issuePortalToken,
   stripSensitiveApplicationFields,
   validateFileMagicBytes,
+  verifyPortalAdminToken,
   verifyPortalPassword,
   verifyPortalToken,
   type PortalTokenPayload,
@@ -21,6 +22,8 @@ const router = express.Router();
 const PUBLIC_APPS_COLLECTION = 'public_applications';
 const INQUIRIES_COLLECTION = 'client_helpdesk_inquiries';
 const CLIENT_ACCOUNTS_COLLECTION = 'client_portal_accounts';
+const PORTAL_INVITES_COLLECTION = 'client_portal_invites';
+const PORTAL_ADMIN_SYSTEM_DOC = 'client_portal_admin';
 
 function getClientAccountDocId(email: string): string {
   const normalized = email.trim().toLowerCase();
@@ -1868,5 +1871,613 @@ router.post('/client-portal/manage-access', async (req: Request, res: Response) 
     return res.status(500).json({ success: false, error: 'Failed to update client portal access.' });
   }
 });
+
+// --- CLIENT PORTAL INVITE HELPER & STAFF ENDPOINT ---
+
+async function dispatchClientPortalInvite(params: {
+  email: string;
+  clientName?: string;
+  fileNumber?: string;
+  customMessage?: string;
+  includeApplicationLink?: boolean;
+  appOrigin?: string;
+  invitedBy?: string;
+}) {
+  const effectiveEmail = cleanStr(params.email, 200).toLowerCase();
+  if (!effectiveEmail || !isValidEmail(effectiveEmail)) {
+    return { status: 400, payload: { success: false, error: 'Please provide a valid recipient email address.' } };
+  }
+  const effectiveName = cleanStr(params.clientName, 160) || 'Applicant';
+  const effectiveFileNo = cleanStr(params.fileNumber, 40).toUpperCase();
+  const customMessage = cleanStr(params.customMessage, 1200);
+  const invitedBy = cleanStr(params.invitedBy, 120) || 'AMPCG Staff';
+  const includeApplicationLink = params.includeApplicationLink !== false;
+  const safeOrigin = sanitizeSafeOrigin(params.appOrigin);
+
+  const portalQuery = `?portal=client&email=${encodeURIComponent(effectiveEmail)}${
+    effectiveFileNo ? `&fileNumber=${encodeURIComponent(effectiveFileNo)}` : ''
+  }`;
+  const portalLink = `${safeOrigin}/${portalQuery}`;
+  const applyLink = `${safeOrigin}/?apply=0059`;
+  const helpdeskLink = `${safeOrigin}/?portal=helpdesk&email=${encodeURIComponent(effectiveEmail)}${
+    effectiveFileNo ? `&fileNumber=${encodeURIComponent(effectiveFileNo)}` : ''
+  }`;
+
+  const inviteId = `inv_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+  const sentAt = new Date().toISOString();
+
+  const textLines = [
+    `Hello ${effectiveName},`,
+    '',
+    `You have been invited to access the AMPCG Client Self-Service & Compliance Portal (${safeOrigin}).`,
+    ...(customMessage ? ['', customMessage] : []),
+    '',
+    ...(effectiveFileNo ? [`Confirmation File #: ${effectiveFileNo}`] : []),
+    `Client Email: ${effectiveEmail}`,
+    '',
+    `Open Client Portal: ${portalLink}`,
+    ...(includeApplicationLink ? [`Start or Complete Program Application: ${applyLink}`] : []),
+    `Compliance Helpdesk: ${helpdeskLink}`,
+    '',
+    'Inside the portal you can track live review status, upload encrypted Proof of Identification and supporting documents, electronically sign required policies, and message our support desk.',
+    '',
+    `Questions? Reply to ${DEFAULT_HELPDESK_EMAIL}.`,
+    `Sent by ${invitedBy}`,
+  ];
+
+  let emailSent = false;
+  let emailError: string | undefined;
+
+  try {
+    const mailRes = await sendMailViaConfiguredSmtp({
+      from: `"myAMPCG Client Portal" <${DEFAULT_HELPDESK_EMAIL}>`,
+      to: effectiveEmail,
+      bcc: DEFAULT_HELPDESK_EMAIL,
+      replyTo: DEFAULT_HELPDESK_EMAIL,
+      subject: effectiveFileNo
+        ? `Invitation: Access Your Client Portal (${effectiveFileNo}) — portal.myampcg.online`
+        : 'Invitation: Access the AMPCG Client Portal — portal.myampcg.online',
+      text: textLines.join('\n'),
+      html: `
+        <div style="font-family: Arial, Helvetica, sans-serif; font-size: 14px; color: #1e293b; max-width: 620px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
+          <div style="background-color: #0B1526; color: #ffffff; padding: 22px 24px;">
+            <h1 style="margin: 0; font-size: 19px;">You're Invited to myAMPCG Client Portal</h1>
+            <p style="margin: 4px 0 0 0; font-size: 12px; color: #93c5fd;">portal.myampcg.online &bull; helpdesk.myampcg.online</p>
+          </div>
+          <div style="padding: 24px;">
+            <p style="margin-top: 0;">Hello <strong>${escapeHtml(effectiveName)}</strong>,</p>
+            <p>You have been invited to access your secure client self-service portal to manage your housing application, upload required documents, and electronically sign required forms.</p>
+            ${
+              customMessage
+                ? `<div style="background-color: #f1f5f9; border-left: 4px solid #1d4ed8; padding: 12px 14px; margin: 14px 0; white-space: pre-wrap;">${escapeHtml(customMessage)}</div>`
+                : ''
+            }
+            <div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px 16px; margin: 16px 0;">
+              <p style="margin: 4px 0;"><strong>Client Email:</strong> ${escapeHtml(effectiveEmail)}</p>
+              ${
+                effectiveFileNo
+                  ? `<p style="margin: 4px 0;"><strong>Confirmation File #:</strong> <span style="font-family: monospace;">${escapeHtml(effectiveFileNo)}</span></p>`
+                  : ''
+              }
+            </div>
+            <div style="margin: 20px 0;">
+              <a href="${escapeHtml(portalLink)}" style="display: inline-block; background-color: #1d4ed8; color: #ffffff; font-weight: bold; text-decoration: none; padding: 11px 20px; border-radius: 8px; margin: 0 8px 8px 0;">Open Client Portal</a>
+              ${
+                includeApplicationLink
+                  ? `<a href="${escapeHtml(applyLink)}" style="display: inline-block; background-color: #0B1526; color: #ffffff; font-weight: bold; text-decoration: none; padding: 11px 18px; border-radius: 8px; margin: 0 8px 8px 0;">Program Application</a>`
+                  : ''
+              }
+            </div>
+            <p style="font-size: 12px; color: #475569; word-break: break-all;">Direct Client Portal Link: <a href="${escapeHtml(portalLink)}">${escapeHtml(portalLink)}</a></p>
+            <p style="font-size: 12px; color: #475569; border-top: 1px solid #e2e8f0; padding-top: 12px;">Need assistance? Visit <a href="${escapeHtml(helpdeskLink)}">helpdesk.myampcg.online</a> or reply to <a href="mailto:${escapeHtml(DEFAULT_HELPDESK_EMAIL)}">${escapeHtml(DEFAULT_HELPDESK_EMAIL)}</a>.</p>
+          </div>
+        </div>
+      `,
+    });
+    emailSent = Boolean(mailRes.sentViaSmtp);
+    if (!emailSent) {
+      emailError = mailRes.error || 'SMTP relay is not currently configured; copy the invite link or use Compose Email.';
+    }
+  } catch (err: any) {
+    emailError = err?.message || 'Unable to send invite email right now.';
+  }
+
+  const inviteRecord = {
+    id: inviteId,
+    email: effectiveEmail,
+    clientName: effectiveName,
+    fileNumber: effectiveFileNo || null,
+    includeApplicationLink,
+    invitedBy,
+    portalLink,
+    applyLink: includeApplicationLink ? applyLink : null,
+    helpdeskLink,
+    emailSent,
+    emailError: emailError || null,
+    sentAt,
+  };
+
+  try {
+    await setDoc(PORTAL_INVITES_COLLECTION, inviteId, inviteRecord);
+  } catch (logErr) {
+    console.warn('[Client Portal] Could not persist invite audit log:', logErr);
+  }
+
+  return {
+    status: 200,
+    payload: {
+      success: true,
+      invite: inviteRecord,
+      emailSent,
+      ...(emailError ? { emailError } : {}),
+      portalLink,
+      applyLink,
+      helpdeskLink,
+    },
+  };
+}
+
+// POST /api/public/client-portal/send-invite (used by Client Forms Manager)
+router.post('/client-portal/send-invite', async (req: Request, res: Response) => {
+  try {
+    const result = await dispatchClientPortalInvite({
+      email: req.body?.email,
+      clientName: req.body?.clientName,
+      fileNumber: req.body?.fileNumber,
+      customMessage: req.body?.customMessage,
+      includeApplicationLink: req.body?.includeApplicationLink,
+      appOrigin: req.body?.appOrigin,
+      invitedBy: req.body?.invitedBy,
+    });
+    return res.status(result.status).json(result.payload);
+  } catch (err: any) {
+    console.error('[Client Portal] Send invite error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to send client portal invite.' });
+  }
+});
+
+// --- CLIENT PORTAL ADMIN AUTHENTICATION & CONSOLE ---
+
+interface AuthedAdminRequest extends Request {
+  portalAdmin?: PortalTokenPayload;
+}
+
+function requireClientPortalAdmin(req: AuthedAdminRequest, res: Response, next: NextFunction) {
+  const payload = verifyPortalAdminToken(req);
+  if (!payload) {
+    return res.status(401).json({
+      success: false,
+      error: 'Admin authentication required. Please sign in with your Client Portal Admin account.',
+    });
+  }
+  req.portalAdmin = payload;
+  next();
+}
+
+function safeTimingEqualStrings(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+async function getPortalAdminConfig() {
+  const envPassword = (process.env.CLIENT_PORTAL_ADMIN_PASSWORD || '').trim();
+  const envEmail = (process.env.CLIENT_PORTAL_ADMIN_EMAIL || '').trim().toLowerCase();
+  const saved = await getDoc('system', PORTAL_ADMIN_SYSTEM_DOC);
+  return {
+    envOverride: Boolean(envPassword),
+    envPassword,
+    envEmail,
+    saved: saved && typeof saved === 'object' ? saved : null,
+  };
+}
+
+// GET /api/public/client-portal/admin/status
+router.get('/client-portal/admin/status', async (_req: Request, res: Response) => {
+  try {
+    const cfg = await getPortalAdminConfig();
+    const configured = cfg.envOverride || Boolean(cfg.saved?.passwordHash);
+    const adminEmailHint = cfg.envOverride
+      ? cfg.envEmail || ''
+      : typeof cfg.saved?.adminEmail === 'string'
+      ? cfg.saved.adminEmail
+      : '';
+    return res.json({
+      success: true,
+      configured,
+      envOverride: cfg.envOverride,
+      canClaimSetup: !configured,
+      adminEmailHint,
+    });
+  } catch (err: any) {
+    console.error('[Client Portal Admin] Status error:', err);
+    return res.status(500).json({ success: false, error: 'Unable to check admin status.' });
+  }
+});
+
+// POST /api/public/client-portal/admin/setup
+// One-time bootstrap route when CLIENT_PORTAL_ADMIN_PASSWORD is unset and no admin hash is saved yet.
+router.post('/client-portal/admin/setup', async (req: Request, res: Response) => {
+  try {
+    const cfg = await getPortalAdminConfig();
+    if (cfg.envOverride || cfg.saved?.passwordHash) {
+      return res.status(403).json({
+        success: false,
+        error: 'Client Portal Admin account is already configured. Please sign in with your admin credentials.',
+      });
+    }
+
+    const email = cleanStr(req.body?.email, 200).toLowerCase();
+    const name = cleanStr(req.body?.name, 120) || 'Portal Administrator';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (!email || !isValidEmail(email)) {
+      return res.status(400).json({ success: false, error: 'Please enter a valid admin email address.' });
+    }
+    if (password.length < 8 || password.length > 128) {
+      return res.status(400).json({
+        success: false,
+        error: 'Admin password must be at least 8 characters long.',
+      });
+    }
+
+    const now = new Date().toISOString();
+    const passwordHash = hashPortalPassword(password);
+    await setDoc('system', PORTAL_ADMIN_SYSTEM_DOC, {
+      id: PORTAL_ADMIN_SYSTEM_DOC,
+      adminEmail: email,
+      name,
+      passwordHash,
+      claimedAt: now,
+      updatedAt: now,
+    });
+
+    const token = issuePortalToken(email, 'admin', name);
+    return res.status(201).json({
+      success: true,
+      token,
+      admin: { email, name, role: 'admin' },
+    });
+  } catch (err: any) {
+    console.error('[Client Portal Admin] Setup error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to configure admin account.' });
+  }
+});
+
+// POST /api/public/client-portal/admin/login
+router.post('/client-portal/admin/login', async (req: Request, res: Response) => {
+  try {
+    const email = cleanStr(req.body?.email, 200).toLowerCase();
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (!email || !isValidEmail(email)) {
+      return res.status(400).json({ success: false, error: 'Please enter a valid admin email address.' });
+    }
+    if (!password) {
+      return res.status(400).json({ success: false, error: 'Please enter your admin password.' });
+    }
+
+    const cfg = await getPortalAdminConfig();
+    if (!cfg.envOverride && !cfg.saved?.passwordHash) {
+      return res.status(403).json({
+        success: false,
+        needsSetup: true,
+        error: 'No admin account has been set up yet. Complete first-time setup to claim the Client Portal Admin login.',
+      });
+    }
+
+    let valid = false;
+    let adminName = 'Portal Administrator';
+
+    if (cfg.envOverride) {
+      const emailOk = !cfg.envEmail || safeTimingEqualStrings(email, cfg.envEmail);
+      const passOk = safeTimingEqualStrings(password, cfg.envPassword);
+      valid = emailOk && passOk;
+      adminName = 'Portal Administrator';
+    } else if (cfg.saved) {
+      const savedEmail = String(cfg.saved.adminEmail || '').trim().toLowerCase();
+      const emailOk = Boolean(savedEmail) && safeTimingEqualStrings(email, savedEmail);
+      const passOk = verifyPortalPassword(password, cfg.saved.passwordHash);
+      valid = emailOk && passOk;
+      adminName = String(cfg.saved.name || 'Portal Administrator');
+    }
+
+    if (!valid) {
+      return res.status(401).json({
+        success: false,
+        error: 'Invalid admin email or password.',
+      });
+    }
+
+    const token = issuePortalToken(email, 'admin', adminName);
+    return res.json({
+      success: true,
+      token,
+      admin: { email, name: adminName, role: 'admin' },
+    });
+  } catch (err: any) {
+    console.error('[Client Portal Admin] Login error:', err);
+    return res.status(500).json({ success: false, error: 'Unable to sign in right now.' });
+  }
+});
+
+// GET /api/public/client-portal/admin/overview
+router.get('/client-portal/admin/overview', requireClientPortalAdmin, async (req: AuthedAdminRequest, res: Response) => {
+  try {
+    const publicDocs = (await getDocs(PUBLIC_APPS_COLLECTION)) || [];
+    const appState = (await getDoc('system', 'app_state')) || {};
+    const stateProfiles = Array.isArray(appState.clientProgramProfiles) ? appState.clientProgramProfiles : [];
+    const rawAccounts = (await getDocs(CLIENT_ACCOUNTS_COLLECTION)) || [];
+    const rawInquiries = (await getDocs(INQUIRIES_COLLECTION)) || [];
+    const rawInvites = (await getDocs(PORTAL_INVITES_COLLECTION)) || [];
+
+    const seenIds = new Set<string>();
+    const combinedApps: any[] = [];
+    for (const doc of Array.isArray(publicDocs) ? publicDocs : []) {
+      if (doc?.id) {
+        seenIds.add(doc.id);
+        combinedApps.push(summarizeApplicationForClient(doc));
+      }
+    }
+    for (const prof of stateProfiles) {
+      if (prof?.id && !seenIds.has(prof.id)) {
+        combinedApps.push(summarizeApplicationForClient(prof));
+      }
+    }
+    combinedApps.sort((a, b) => {
+      const da = new Date(a.submittedAt || a.certificationDate || 0).getTime();
+      const db = new Date(b.submittedAt || b.certificationDate || 0).getTime();
+      return db - da;
+    });
+
+    const accounts = (Array.isArray(rawAccounts) ? rawAccounts : [])
+      .filter((a: any) => a && typeof a === 'object')
+      .map((a: any) => ({
+        id: a.id,
+        email: a.email,
+        fullName: a.fullName || `${a.firstName || ''} ${a.lastName || ''}`.trim() || 'Client',
+        phone: a.phone || '',
+        portalAccessEnabled: a.portalAccessEnabled !== false,
+        registeredVia: a.registeredVia || 'portal',
+        createdAt: a.createdAt || null,
+        lastLoginAt: a.lastLoginAt || null,
+      }))
+      .sort((a: any, b: any) => new Date(b.lastLoginAt || b.createdAt || 0).getTime() - new Date(a.lastLoginAt || a.createdAt || 0).getTime());
+
+    const inquiries = (Array.isArray(rawInquiries) ? rawInquiries : [])
+      .filter((i: any) => i && typeof i === 'object')
+      .sort((a: any, b: any) => new Date(b.updatedAt || b.createdAt || 0).getTime() - new Date(a.updatedAt || a.createdAt || 0).getTime());
+
+    const invites = (Array.isArray(rawInvites) ? rawInvites : [])
+      .filter((i: any) => i && typeof i === 'object')
+      .sort((a: any, b: any) => new Date(b.sentAt || 0).getTime() - new Date(a.sentAt || 0).getTime())
+      .slice(0, 50);
+
+    return res.json({
+      success: true,
+      admin: {
+        email: req.portalAdmin?.email,
+        name: req.portalAdmin?.name || 'Portal Administrator',
+      },
+      stats: {
+        totalApplications: combinedApps.length,
+        totalAccounts: accounts.length,
+        openInquiries: inquiries.filter((i: any) => String(i.status || '').toLowerCase() === 'open' || String(i.status || '').toLowerCase() === 'in progress').length,
+        disabledCount: combinedApps.filter((a) => a.portalAccessEnabled === false).length,
+        invitesSent: invites.length,
+      },
+      applications: combinedApps,
+      accounts,
+      inquiries,
+      invites,
+    });
+  } catch (err: any) {
+    console.error('[Client Portal Admin] Overview error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to load portal admin overview.' });
+  }
+});
+
+// POST /api/public/client-portal/admin/applications/:id/access
+router.post(
+  '/client-portal/admin/applications/:id/access',
+  requireClientPortalAdmin,
+  async (req: AuthedAdminRequest, res: Response) => {
+    try {
+      const id = cleanStr(req.params.id, 120);
+      if (!id) {
+        return res.status(400).json({ success: false, error: 'Application ID is required.' });
+      }
+      const hasAccessToggle = typeof req.body?.portalAccessEnabled === 'boolean';
+      const clearPassword = Boolean(req.body?.clearPassword);
+      const nextStatus = cleanStr(req.body?.status, 80);
+
+      const pubDoc = await getDoc(PUBLIC_APPS_COLLECTION, id);
+      const appState = (await getDoc('system', 'app_state')) || {};
+      const stateProfiles = Array.isArray(appState.clientProgramProfiles) ? appState.clientProgramProfiles : [];
+      const stateIdx = stateProfiles.findIndex((p: any) => p?.id === id);
+
+      if (!pubDoc && stateIdx === -1) {
+        return res.status(404).json({ success: false, error: 'Application not found.' });
+      }
+
+      const stamp = new Date().toLocaleString();
+      const adminLabel = req.portalAdmin?.email || 'Portal Admin';
+      const actions: string[] = [];
+      if (hasAccessToggle) actions.push(`portal access ${req.body.portalAccessEnabled ? 'enabled' : 'disabled'}`);
+      if (clearPassword) actions.push('password cleared for File # activation');
+      if (nextStatus) actions.push(`status updated to ${nextStatus}`);
+
+      const mutate = (rec: any) => {
+        const next = { ...rec };
+        if (hasAccessToggle) next.portalAccessEnabled = Boolean(req.body.portalAccessEnabled);
+        if (clearPassword) {
+          delete next.portalPasswordHash;
+          next.portalPasswordSet = false;
+        }
+        if (nextStatus) next.status = nextStatus;
+        if (actions.length) {
+          next.notes = `${next.notes || ''}[${stamp}] Admin (${adminLabel}): ${actions.join('; ')}.\n`;
+        }
+        return next;
+      };
+
+      let updated: any = null;
+      if (pubDoc) {
+        updated = mutate(pubDoc);
+        await setDoc(PUBLIC_APPS_COLLECTION, id, updated);
+      }
+      if (stateIdx > -1) {
+        const updatedState = mutate(stateProfiles[stateIdx]);
+        const nextProfiles = [...stateProfiles];
+        nextProfiles[stateIdx] = updatedState;
+        await setDoc('system', 'app_state', { ...appState, clientProgramProfiles: nextProfiles });
+        updated = updated || updatedState;
+      }
+
+      return res.json({
+        success: true,
+        application: summarizeApplicationForClient(updated),
+      });
+    } catch (err: any) {
+      console.error('[Client Portal Admin] Update access error:', err);
+      return res.status(500).json({ success: false, error: 'Failed to update application access.' });
+    }
+  }
+);
+
+// GET /api/public/client-portal/admin/applications/:id/attachments/:fileId
+router.get(
+  '/client-portal/admin/applications/:id/attachments/:fileId',
+  requireClientPortalAdmin,
+  async (req: AuthedAdminRequest, res: Response) => {
+    try {
+      const id = cleanStr(req.params.id, 120);
+      const fileId = cleanStr(req.params.fileId, 160);
+      const pubDoc = await getDoc(PUBLIC_APPS_COLLECTION, id);
+      const appState = (await getDoc('system', 'app_state')) || {};
+      const stateProfiles = Array.isArray(appState.clientProgramProfiles) ? appState.clientProgramProfiles : [];
+      const record = pubDoc || stateProfiles.find((p: any) => p?.id === id);
+
+      if (!record) {
+        return res.status(404).json({ success: false, error: 'Application not found.' });
+      }
+      const attachments = Array.isArray(record.generatedAttachments) ? record.generatedAttachments : [];
+      const doc = attachments.find((a: any) => a?.id === fileId);
+      if (!doc) {
+        return res.status(404).json({ success: false, error: 'Attachment not found.' });
+      }
+
+      const mimeType = String(doc.mimeType || 'application/pdf');
+      const filename = sanitizeFilename(String(doc.filename || 'document.pdf'));
+
+      let buf: Buffer;
+      if (typeof doc.encryptedContent === 'string' && doc.encryptedContent.startsWith('aes256gcm:')) {
+        buf = decryptSensitiveBuffer(doc.encryptedContent);
+      } else if (typeof doc.content === 'string' && doc.content.startsWith('data:')) {
+        const b64Idx = doc.content.indexOf('base64,');
+        buf = Buffer.from(b64Idx !== -1 ? doc.content.slice(b64Idx + 7) : '', 'base64');
+      } else {
+        return res.status(404).json({ success: false, error: 'Attachment content is unavailable.' });
+      }
+
+      res.setHeader('Content-Type', mimeType);
+      res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.send(buf);
+    } catch (err: any) {
+      console.error('[Client Portal Admin] Attachment fetch error:', err);
+      return res.status(500).json({ success: false, error: 'Unable to retrieve attachment.' });
+    }
+  }
+);
+
+// POST /api/public/client-portal/admin/inquiries/:id/reply
+router.post(
+  '/client-portal/admin/inquiries/:id/reply',
+  requireClientPortalAdmin,
+  async (req: AuthedAdminRequest, res: Response) => {
+    try {
+      const id = cleanStr(req.params.id, 120);
+      const replyMessage = cleanStr(req.body?.message, 4000);
+      const nextStatus = cleanStr(req.body?.status, 40) || 'In Progress';
+      if (!id || !replyMessage) {
+        return res.status(400).json({ success: false, error: 'Inquiry ID and reply message are required.' });
+      }
+
+      const existing = await getDoc(INQUIRIES_COLLECTION, id);
+      if (!existing) {
+        return res.status(404).json({ success: false, error: 'Inquiry not found.' });
+      }
+
+      const now = new Date().toISOString();
+      const author = req.portalAdmin?.name || req.portalAdmin?.email || 'Portal Admin';
+      const updated = {
+        ...existing,
+        status: nextStatus,
+        updatedAt: now,
+        updates: [
+          ...(Array.isArray(existing.updates) ? existing.updates : []),
+          {
+            author,
+            role: 'staff',
+            message: replyMessage,
+            timestamp: now,
+          },
+        ],
+      };
+
+      await setDoc(INQUIRIES_COLLECTION, id, updated);
+
+      if (existing.email && isValidEmail(existing.email)) {
+        sendMailViaConfiguredSmtp({
+          from: `"AMPCG Helpdesk" <${DEFAULT_HELPDESK_EMAIL}>`,
+          to: existing.email,
+          replyTo: DEFAULT_HELPDESK_EMAIL,
+          bcc: DEFAULT_HELPDESK_EMAIL,
+          subject: `Re: ${existing.subject || 'Support Inquiry'} (${existing.inquiryNumber || id})`,
+          text: `Hello ${existing.name || 'Applicant'},\n\nPortal Admin (${author}) replied to your inquiry (${existing.inquiryNumber || id}):\n\n${replyMessage}\n\nStatus: ${nextStatus}\nPortal: https://helpdesk.myampcg.online`,
+          html: `
+            <div style="font-family: Arial, sans-serif; padding: 20px; border: 1px solid #cbd5e1; border-radius: 10px; max-width: 600px;">
+              <h2 style="margin-top: 0; color: #0B1526;">Update on Support Inquiry ${escapeHtml(existing.inquiryNumber || id)}</h2>
+              <p><strong>Status:</strong> ${escapeHtml(nextStatus)}</p>
+              <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px; margin: 14px 0; white-space: pre-wrap;">${escapeHtml(replyMessage)}</div>
+              <p style="font-size: 12px; color: #475569;">Signed, ${escapeHtml(author)} &bull; <a href="https://helpdesk.myampcg.online">helpdesk.myampcg.online</a></p>
+            </div>
+          `,
+        }).catch(() => {});
+      }
+
+      return res.json({ success: true, inquiry: updated });
+    } catch (err: any) {
+      console.error('[Client Portal Admin] Inquiry reply error:', err);
+      return res.status(500).json({ success: false, error: 'Failed to reply to inquiry.' });
+    }
+  }
+);
+
+// POST /api/public/client-portal/admin/invite
+router.post(
+  '/client-portal/admin/invite',
+  requireClientPortalAdmin,
+  async (req: AuthedAdminRequest, res: Response) => {
+    try {
+      const result = await dispatchClientPortalInvite({
+        email: req.body?.email,
+        clientName: req.body?.clientName,
+        fileNumber: req.body?.fileNumber,
+        customMessage: req.body?.customMessage,
+        includeApplicationLink: req.body?.includeApplicationLink,
+        appOrigin: req.body?.appOrigin,
+        invitedBy: req.portalAdmin?.name || req.portalAdmin?.email || 'Portal Admin',
+      });
+      return res.status(result.status).json(result.payload);
+    } catch (err: any) {
+      console.error('[Client Portal Admin] Invite error:', err);
+      return res.status(500).json({ success: false, error: 'Failed to send invite.' });
+    }
+  }
+);
 
 export default router;

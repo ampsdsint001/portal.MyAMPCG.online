@@ -5,10 +5,80 @@ services:
     plan: free
     region: oregon
     buildCommand: npm install && npm run build
-    startCommand: node server.ts
+    startCommand: node dist/server.cjs
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
       - key: PORT
         value: 10000
+
+      # Auto-generated cryptographic secrets
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: CLIENT_PORTAL_SESSION_SECRET
+        generateValue: true
+      - key: ID_DOC_ENCRYPTION_KEY
+        generateValue: true
+
+      # Public App URL & Client Portal Admin (fill in Render dashboard)
+      - key: APP_URL
+        sync: false
+      - key: CLIENT_PORTAL_ADMIN_EMAIL
+        sync: false
+      - key: CLIENT_PORTAL_ADMIN_PASSWORD
+        sync: false
+
+      # Cloud SQL PostgreSQL connection (enter values from Google Cloud Console)
+      - key: SQL_HOST
+        sync: false
+      - key: SQL_PORT
+        value: "5432"
+      - key: SQL_USER
+        sync: false
+      - key: SQL_PASSWORD
+        sync: false
+      - key: SQL_DB_NAME
+        value: cloud_sql_development_database
+      - key: SQL_SSL
+        value: "true"
+      - key: SQL_SSL_CA
+        sync: false
+      - key: SQL_ADMIN_USER
+        sync: false
+      - key: SQL_ADMIN_PASSWORD
+        sync: false
+
+      # Spacemail Outbound SMTP & Inbound IMAP (helpdesk@myampcg.online)
+      - key: SMTP_HOST
+        value: mail.spacemail.com
+      - key: SMTP_PORT
+        value: "465"
+      - key: SMTP_USER
+        value: helpdesk@myampcg.online
+      - key: SMTP_PASS
+        sync: false
+      - key: IMAP_HOST
+        value: mail.spacemail.com
+      - key: IMAP_PORT
+        value: "993"
+      - key: IMAP_SECURE
+        value: "true"
+      - key: IMAP_USER
+        value: helpdesk@myampcg.online
+      - key: IMAP_PASS
+        sync: false
+
+      # Optional integrations
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: VITE_STRIPE_PUBLISHABLE_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SHEETS_APPS_SCRIPT_URL
+        sync: false
+      - key: LINKED_GOOGLE_SHEET_ID
+        value: 1IWN9IIEU551MfVIxL6EpkfpwTmAzJrlx01jLk9t2LAE
+      - key: LINKED_GOOGLE_SHEET_TITLE
+        value: "AMP SCCMS — Compliance Review Worksheet"

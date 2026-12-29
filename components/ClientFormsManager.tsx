@@ -49,6 +49,63 @@ const ClientFormsManager: React.FC<ClientFormsManagerProps> = ({
   const [prefilledClientName, setPrefilledClientName] = useState('');
   const [prefilledClientEmail, setPrefilledClientEmail] = useState('');
 
+  // Client Portal Invite Modal State
+  const [showPortalInviteModal, setShowPortalInviteModal] = useState(false);
+  const [inviteClientName, setInviteClientName] = useState('');
+  const [inviteClientEmail, setInviteClientEmail] = useState('');
+  const [inviteFileNumber, setInviteFileNumber] = useState('');
+  const [inviteCustomMessage, setInviteCustomMessage] = useState('');
+  const [inviteIncludeAppLink, setInviteIncludeAppLink] = useState(true);
+  const [inviteSending, setInviteSending] = useState(false);
+  const [inviteCopied, setInviteCopied] = useState(false);
+  const [inviteResult, setInviteResult] = useState<{ type: 'success' | 'error'; message: string; link?: string } | null>(null);
+
+  const generatedPortalInviteUrl = useMemo(() => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const params = new URLSearchParams({ portal: 'client' });
+    if (inviteClientEmail.trim()) params.set('email', inviteClientEmail.trim().toLowerCase());
+    if (inviteFileNumber.trim()) params.set('fileNumber', inviteFileNumber.trim().toUpperCase());
+    return `${origin}/?${params.toString()}`;
+  }, [inviteClientEmail, inviteFileNumber]);
+
+  const handleSendPortalInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inviteClientEmail.trim()) return;
+    setInviteSending(true);
+    setInviteResult(null);
+    try {
+      const res = await fetch('/api/public/client-portal/send-invite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clientName: inviteClientName.trim(),
+          email: inviteClientEmail.trim(),
+          fileNumber: inviteFileNumber.trim() || undefined,
+          customMessage: inviteCustomMessage.trim() || undefined,
+          includeApplicationLink: inviteIncludeAppLink,
+          appOrigin: typeof window !== 'undefined' ? window.location.origin : '',
+          invitedBy: agentName || 'AMPCG Staff',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setInviteResult({ type: 'error', message: data.error || 'Could not send Client Portal invite.' });
+        return;
+      }
+      setInviteResult({
+        type: data.emailSent ? 'success' : 'error',
+        message: data.emailSent
+          ? `Invitation emailed to ${inviteClientEmail.trim()} from helpdesk@myampcg.online.`
+          : `Invite link generated (${data.emailError || 'SMTP not configured'}). Copy the link below or click "Open in Compose Email".`,
+        link: data.portalLink || generatedPortalInviteUrl,
+      });
+    } catch (err: any) {
+      setInviteResult({ type: 'error', message: err?.message || 'Unable to reach invite service.' });
+    } finally {
+      setInviteSending(false);
+    }
+  };
+
   const filteredTemplates = useMemo(() => {
     return templates.filter(t => 
       t.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -128,6 +185,16 @@ const ClientFormsManager: React.FC<ClientFormsManagerProps> = ({
           />
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setInviteResult(null);
+              setShowPortalInviteModal(true);
+            }}
+            className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[11px] font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+          >
+            <span>✉️ Invite Client to Portal</span>
+          </button>
           <a
             href="/?portal=client"
             target="_blank"
@@ -136,6 +203,15 @@ const ClientFormsManager: React.FC<ClientFormsManagerProps> = ({
           >
             <span>portal.myampcg.online</span>
             <span className="text-sky-300">&rarr;</span>
+          </a>
+          <a
+            href="/?portal=client&view=admin"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-3 py-2 bg-indigo-700 hover:bg-indigo-800 text-white rounded-xl text-[11px] font-bold flex items-center gap-1.5 shadow-sm transition-colors"
+          >
+            <span>Portal Admin</span>
+            <span className="text-indigo-200">&rarr;</span>
           </a>
           <a
             href="/?portal=helpdesk"
@@ -671,6 +747,152 @@ const ClientFormsManager: React.FC<ClientFormsManagerProps> = ({
           </button>
         </div>
       </footer>
+
+      {showPortalInviteModal && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[1150] flex items-center justify-center p-4 sm:p-6 text-left">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden border border-slate-200">
+            <header className="p-5 bg-[#0B1526] text-white flex justify-between items-center gap-3">
+              <div>
+                <h2 className="text-base font-bold tracking-tight">Invite Client to External Portal</h2>
+                <p className="text-xs text-sky-300 mt-0.5 font-mono">portal.myampcg.online · from helpdesk@myampcg.online</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPortalInviteModal(false)}
+                className="text-slate-300 hover:text-white text-2xl leading-none"
+                aria-label="Close invite modal"
+              >
+                &times;
+              </button>
+            </header>
+
+            <form onSubmit={handleSendPortalInvite} className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
+              {inviteResult && (
+                <div
+                  className={`p-3 rounded-xl border text-xs ${
+                    inviteResult.type === 'success'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                      : 'bg-rose-50 border-rose-200 text-rose-900'
+                  }`}
+                >
+                  {inviteResult.message}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Client Name</label>
+                  <input
+                    type="text"
+                    placeholder="Applicant Full Name"
+                    value={inviteClientName}
+                    onChange={(e) => setInviteClientName(e.target.value)}
+                    className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Client Email *</label>
+                  <input
+                    type="email"
+                    required
+                    placeholder="client@example.com"
+                    value={inviteClientEmail}
+                    onChange={(e) => setInviteClientEmail(e.target.value)}
+                    className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Confirmation File # (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="CF-123456"
+                  value={inviteFileNumber}
+                  onChange={(e) => setInviteFileNumber(e.target.value)}
+                  className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-xs font-mono focus:ring-2 focus:ring-blue-500 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Personal Message (Optional)</label>
+                <textarea
+                  rows={3}
+                  placeholder="Add any instructions for accessing the portal or uploading documents..."
+                  value={inviteCustomMessage}
+                  onChange={(e) => setInviteCustomMessage(e.target.value)}
+                  className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 outline-none resize-none"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={inviteIncludeAppLink}
+                  onChange={(e) => setInviteIncludeAppLink(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300 text-blue-600"
+                />
+                <span>Include Program Application link (/?apply=0059)</span>
+              </label>
+
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-600">Personalized External Access Link</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (navigator.clipboard) navigator.clipboard.writeText(generatedPortalInviteUrl).catch(() => {});
+                      setInviteCopied(true);
+                      setTimeout(() => setInviteCopied(false), 1800);
+                    }}
+                    className="text-[11px] font-semibold text-blue-700 hover:underline"
+                  >
+                    {inviteCopied ? 'Copied!' : 'Copy Link'}
+                  </button>
+                </div>
+                <code className="block text-xs font-mono text-slate-800 break-all">
+                  {generatedPortalInviteUrl}
+                </code>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  disabled={!inviteClientEmail.trim()}
+                  onClick={() => {
+                    const applyUrl = typeof window !== 'undefined' ? `${window.location.origin}/?apply=0059` : '/?apply=0059';
+                    const subject = inviteFileNumber.trim()
+                      ? `Invitation: Access Your Client Portal (${inviteFileNumber.trim().toUpperCase()})`
+                      : 'Invitation: Access the AMPCG Client Portal';
+                    const body = `Hello ${inviteClientName.trim() || 'Applicant'},\n\nYou have been invited to access the AMPCG Client Self-Service Portal:\n${generatedPortalInviteUrl}${inviteIncludeAppLink ? `\n\nProgram Application:\n${applyUrl}` : ''}${inviteCustomMessage.trim() ? `\n\n${inviteCustomMessage.trim()}` : ''}\n\nFor assistance, reply to helpdesk@myampcg.online.`;
+                    onSendForm('client_portal_invite', inviteClientEmail.trim(), inviteClientName.trim(), subject, body);
+                    setShowPortalInviteModal(false);
+                  }}
+                  className="px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 rounded-lg text-xs font-semibold"
+                >
+                  Open in Compose Email
+                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowPortalInviteModal(false)}
+                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={inviteSending || !inviteClientEmail.trim()}
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-400 text-white rounded-lg text-xs font-semibold"
+                  >
+                    {inviteSending ? 'Sending...' : 'Send Portal Invite Email'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {showLandlordLetterModal && (
         <LandlordLetterCompilerModal

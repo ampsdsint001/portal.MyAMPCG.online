@@ -79,7 +79,9 @@ const DocumentESignaturePadModal: React.FC<DocumentESignaturePadModalProps> = ({
       // Load drawn signature image
       const img = new Image();
       img.onload = () => {
-        // Draw actual e-signature
+        // Draw actual e-signature with crisp high-resolution resampling
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img, 30, 10, 540, 110);
 
         // Verification Badge Footer
@@ -194,6 +196,8 @@ const DocumentESignaturePadModal: React.FC<DocumentESignaturePadModalProps> = ({
               <div className="h-40 w-full bg-white rounded-lg shadow-sm overflow-hidden relative">
                 <SignaturePad
                   ref={sigPadRef}
+                  penColor={penColor}
+                  baseWidth={3.1}
                   onEnd={() => {
                     setHasDrawn(true);
                     setErrorMsg('');

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { User, FileText, Upload, CheckCircle, Video, PenTool, CreditCard, X, Mic, MicOff, Video as VideoIcon, VideoOff, Maximize, PhoneCall, ShieldCheck, FileSignature, Stamp, Plus, FileImage, Send, Copy, Share2, Bookmark } from 'lucide-react';
+import SignaturePad from './SignaturePad';
 
 interface LiveNotarizationModuleProps {
   onClose: () => void;
@@ -23,6 +24,9 @@ const LiveNotarizationModule: React.FC<LiveNotarizationModuleProps> = ({ onClose
   // Signature and Notary fields
   const [fields, setFields] = useState<any[]>([]);
   const [signatureData, setSignatureData] = useState<string | null>(null);
+  const [showSigPadModal, setShowSigPadModal] = useState(false);
+  const [sigPadError, setSigPadError] = useState('');
+  const sigPadRef = useRef<{ clear: () => void; isEmpty: () => boolean; toDataURL: () => string | null }>(null);
   
   // Video chat state
   const [micOn, setMicOn] = useState(true);
@@ -89,7 +93,23 @@ const LiveNotarizationModule: React.FC<LiveNotarizationModuleProps> = ({ onClose
   };
 
   const handleSignatureComplete = () => {
-    setSignatureData('SIGNED_BY_USER');
+    setSigPadError('');
+    setShowSigPadModal(true);
+  };
+
+  const handleConfirmDrawnSignature = () => {
+    if (!sigPadRef.current || sigPadRef.current.isEmpty()) {
+      setSigPadError('Please draw your handwritten signature before applying. Typed signatures are not accepted.');
+      return;
+    }
+    const dataUrl = sigPadRef.current.toDataURL();
+    if (!dataUrl) {
+      setSigPadError('Could not capture your signature. Please try drawing again.');
+      return;
+    }
+    setSignatureData(dataUrl);
+    setShowSigPadModal(false);
+    setSigPadError('');
     addField('client_signature');
   };
 
@@ -392,7 +412,7 @@ const LiveNotarizationModule: React.FC<LiveNotarizationModuleProps> = ({ onClose
                     )}
                     {field.type === 'notary_sig' && (
                       <div className="border-b-2 border-slate-800 pb-1 px-4 min-w-[200px] text-center bg-yellow-100/50 backdrop-blur-sm border border-yellow-300 border-dashed">
-                        <span className="text-2xl font-serif text-slate-800 italic">Notary Signature</span>
+                        <span className="text-3xl font-signature text-[#0a1f44] tracking-wide">Notary Signature</span>
                       </div>
                     )}
                     {field.type === 'date' && (
@@ -407,8 +427,12 @@ const LiveNotarizationModule: React.FC<LiveNotarizationModuleProps> = ({ onClose
                       </div>
                     )}
                     {field.type === 'client_signature' && (
-                      <div className="border-b-2 border-slate-800 pb-1 px-4 min-w-[200px] text-center">
-                        <span className="text-3xl font-serif text-slate-800 italic">{signatureData || 'Signed Name'}</span>
+                      <div className="border-b-2 border-slate-800 pb-1 px-4 min-w-[200px] text-center bg-white/80">
+                        {signatureData && signatureData.startsWith('data:image/') ? (
+                          <img src={signatureData} alt="Client handwritten signature" className="h-14 w-auto mx-auto object-contain" />
+                        ) : (
+                          <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Handwritten Signature Required</span>
+                        )}
                       </div>
                     )}
                     
@@ -561,12 +585,16 @@ const LiveNotarizationModule: React.FC<LiveNotarizationModuleProps> = ({ onClose
                   )}
                   {field.type === 'notary_sig' && (
                     <div className="border-b-2 border-slate-800 pb-1 px-4 min-w-[200px] text-center bg-yellow-100/50 backdrop-blur-sm border border-yellow-300 border-dashed">
-                      <span className="text-2xl font-serif text-slate-800 italic">Notary Signature</span>
+                      <span className="text-3xl font-signature text-[#0a1f44] tracking-wide">Notary Signature</span>
                     </div>
                   )}
                   {field.type === 'client_signature' && (
-                    <div className="border-b-2 border-slate-800 pb-1 px-4 min-w-[200px] text-center">
-                      <span className="text-3xl font-serif text-slate-800 italic text-blue-800">{signatureData || 'Signed Name'}</span>
+                    <div className="border-b-2 border-slate-800 pb-1 px-4 min-w-[200px] text-center bg-white/80">
+                      {signatureData && signatureData.startsWith('data:image/') ? (
+                        <img src={signatureData} alt="Client handwritten signature" className="h-14 w-auto mx-auto object-contain" />
+                      ) : (
+                        <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Handwritten Signature Required</span>
+                      )}
                     </div>
                   )}
                   {/* Disclaimers & Affirmations */}
@@ -682,6 +710,65 @@ const LiveNotarizationModule: React.FC<LiveNotarizationModuleProps> = ({ onClose
           </AnimatePresence>
         </div>
       </div>
+
+      {showSigPadModal && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/75 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg border border-slate-200 overflow-hidden">
+            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <PenTool size={18} />
+                <div>
+                  <h3 className="text-sm font-black uppercase tracking-wider">Handwritten Signature Required</h3>
+                  <p className="text-[11px] text-slate-300">Draw your signature below — typed signatures are not accepted.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSigPadModal(false)}
+                className="text-slate-400 hover:text-white p-1"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="h-40 w-full border-2 border-indigo-200 rounded-xl bg-white overflow-hidden relative">
+                <SignaturePad ref={sigPadRef} penColor="#0a1f44" baseWidth={3.1} onEnd={() => setSigPadError('')} />
+                <div className="absolute bottom-5 left-5 right-5 border-b-2 border-dashed border-slate-300 pointer-events-none flex justify-between items-end pb-0.5">
+                  <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">X Sign Here</span>
+                </div>
+              </div>
+              {sigPadError && (
+                <p className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">{sigPadError}</p>
+              )}
+              <div className="flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => { sigPadRef.current?.clear(); setSigPadError(''); }}
+                  className="px-3.5 py-2 border border-slate-300 text-slate-700 text-xs font-bold rounded-lg hover:bg-slate-50"
+                >
+                  Clear Pad
+                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowSigPadModal(false)}
+                    className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmDrawnSignature}
+                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg"
+                  >
+                    Apply Signature
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -5,10 +5,10 @@ import {
   Check,
   CheckCircle2,
   ClipboardList,
+  Copy,
   Download,
   ExternalLink,
   Eye,
-  EyeOff,
   FileCheck2,
   FileText,
   HelpCircle,
@@ -45,9 +45,8 @@ import {
 } from '../services/applicationPacketPdfService';
 import PublicTic0059Application from './PublicTic0059Application';
 import MaskedLoginInput from './MaskedLoginInput';
-import clientPortalLogoGif from '../src/assets/images/regenerated_image_1797144923237.gif';
 
-const CLIENT_PORTAL_LOGO_GIF = clientPortalLogoGif;
+const CLIENT_PORTAL_LOGO_URL = '/amp_compliance_cms_logo.png';
 const HELPDESK_SHIELD_LOGO = '/assets/aistudio/Screenshot_2026-12-15_20.36.36_66a7b598.png';
 const AMPCG_LOGO_FALLBACK = '/ampcgfoundationlogo.png';
 const EHO_LOGO_URL = '/eho-logo.svg';
@@ -109,7 +108,30 @@ type SigPadHandle = {
 } | null;
 
 type ClientWorkspaceTab = 'overview' | 'documents' | 'sign' | 'inquiries';
-type AuthViewMode = 'password' | 'claim' | 'reset';
+type AuthViewMode = 'password' | 'claim' | 'reset' | 'admin';
+type AdminConsoleTab = 'applications' | 'invite' | 'inquiries' | 'accounts';
+
+interface PortalAdminAccountRow {
+  id: string;
+  email: string;
+  fullName: string;
+  phone?: string;
+  portalAccessEnabled: boolean;
+  registeredVia?: string;
+  createdAt?: string | null;
+  lastLoginAt?: string | null;
+}
+
+interface PortalInviteRow {
+  id: string;
+  email: string;
+  clientName: string;
+  fileNumber?: string | null;
+  invitedBy?: string;
+  portalLink: string;
+  emailSent: boolean;
+  sentAt: string;
+}
 
 const STATUS_STEPS = [
   'Submitted New Application',
@@ -174,24 +196,64 @@ const ClientPortalApp: React.FC<ClientPortalAppProps> = ({ initialMode = 'client
   // Auth form states
   const prefillEmail = initialParams.get('email') || '';
   const prefillFile = initialParams.get('fileNumber') || '';
-  const [authView, setAuthView] = useState<AuthViewMode>(prefillEmail && prefillFile ? 'claim' : 'password');
+  const wantsAdminView =
+    initialParams.get('view') === 'admin' || initialParams.get('admin') === '1' || initialParams.get('admin') === 'true';
+  const [authView, setAuthView] = useState<AuthViewMode>(
+    wantsAdminView ? 'admin' : prefillEmail && prefillFile ? 'claim' : 'password'
+  );
   const [loginEmail, setLoginEmail] = useState(prefillEmail);
   const [loginPassword, setLoginPassword] = useState('');
-  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [claimFileNumber, setClaimFileNumber] = useState(prefillFile);
   const [claimLastName, setClaimLastName] = useState('');
   const [claimNewPassword, setClaimNewPassword] = useState('');
-  const [showClaimPassword, setShowClaimPassword] = useState(false);
   const [resetFileNumber, setResetFileNumber] = useState(prefillFile);
   const [resetCode, setResetCode] = useState('');
   const [resetNewPassword, setResetNewPassword] = useState('');
-  const [showResetPassword, setShowResetPassword] = useState(false);
   const [isCapsLockOn, setIsCapsLockOn] = useState(false);
   const [resetCodeRequested, setResetCodeRequested] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authAccessDisabled, setAuthAccessDisabled] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+
+  // Client Portal Admin auth & console states (token held strictly in React memory)
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [adminIdentity, setAdminIdentity] = useState<{ email: string; name: string } | null>(null);
+  const [adminStatus, setAdminStatus] = useState<{
+    loaded: boolean;
+    configured: boolean;
+    envOverride: boolean;
+    canClaimSetup: boolean;
+    adminEmailHint: string;
+  }>({ loaded: false, configured: true, envOverride: false, canClaimSetup: false, adminEmailHint: '' });
+  const [adminEmail, setAdminEmail] = useState('');
+  const [adminNameInput, setAdminNameInput] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
+  const [adminConfirmPassword, setAdminConfirmPassword] = useState('');
+  const [adminTab, setAdminTab] = useState<AdminConsoleTab>('applications');
+  const [adminLoading, setAdminLoading] = useState(false);
+  const [adminSearch, setAdminSearch] = useState('');
+  const [adminStats, setAdminStats] = useState({
+    totalApplications: 0,
+    totalAccounts: 0,
+    openInquiries: 0,
+    disabledCount: 0,
+    invitesSent: 0,
+  });
+  const [adminApplications, setAdminApplications] = useState<ClientProgramProfile[]>([]);
+  const [adminAccounts, setAdminAccounts] = useState<PortalAdminAccountRow[]>([]);
+  const [adminInquiries, setAdminInquiries] = useState<ClientHelpdeskInquiry[]>([]);
+  const [adminInvites, setAdminInvites] = useState<PortalInviteRow[]>([]);
+  const [adminActionBusyId, setAdminActionBusyId] = useState<string | null>(null);
+  const [adminBanner, setAdminBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [adminCopiedId, setAdminCopiedId] = useState<string | null>(null);
+  const [adminReplyDrafts, setAdminReplyDrafts] = useState<Record<string, { message: string; status: string }>>({});
+  const [adminInviteName, setAdminInviteName] = useState('');
+  const [adminInviteEmail, setAdminInviteEmail] = useState('');
+  const [adminInviteFile, setAdminInviteFile] = useState('');
+  const [adminInviteMessage, setAdminInviteMessage] = useState('');
+  const [adminInviteIncludeApp, setAdminInviteIncludeApp] = useState(true);
+  const [adminInviteBusy, setAdminInviteBusy] = useState(false);
 
   // Document preview modal
   const [previewDoc, setPreviewDoc] = useState<{
@@ -292,6 +354,35 @@ const ClientPortalApp: React.FC<ClientPortalAppProps> = ({ initialMode = 'client
       setInqFileNumber((prev) => prev || selectedApplication.clientFileNumber);
     }
   }, [clientIdentity, selectedApplication]);
+
+  // Check whether Client Portal Admin login needs first-time setup
+  useEffect(() => {
+    if (authView !== 'admin' || adminToken) return;
+    let cancelled = false;
+    fetch('/api/public/client-portal/admin/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.success) return;
+        setAdminStatus({
+          loaded: true,
+          configured: Boolean(data.configured),
+          envOverride: Boolean(data.envOverride),
+          canClaimSetup: Boolean(data.canClaimSetup),
+          adminEmailHint: String(data.adminEmailHint || ''),
+        });
+        if (data.adminEmailHint) {
+          setAdminEmail((prev) => prev || String(data.adminEmailHint));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAdminStatus((prev) => ({ ...prev, loaded: true }));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authView, adminToken]);
 
   // Cleanup Blob URL on preview modal close
   const closePreviewDoc = () => {
@@ -460,6 +551,270 @@ const ClientPortalApp: React.FC<ClientPortalAppProps> = ({ initialMode = 'client
     }
   };
 
+  const loadAdminOverview = async (tokenOverride?: string) => {
+    const token = tokenOverride || adminToken;
+    if (!token) return;
+    setAdminLoading(true);
+    try {
+      const res = await fetch('/api/public/client-portal/admin/overview', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setAdminBanner({ type: 'error', text: data.error || 'Unable to load admin overview.' });
+        return;
+      }
+      setAdminStats(
+        data.stats || {
+          totalApplications: 0,
+          totalAccounts: 0,
+          openInquiries: 0,
+          disabledCount: 0,
+          invitesSent: 0,
+        }
+      );
+      setAdminApplications(data.applications || []);
+      setAdminAccounts(data.accounts || []);
+      setAdminInquiries(data.inquiries || []);
+      setAdminInvites(data.invites || []);
+    } catch (err: any) {
+      setAdminBanner({ type: 'error', text: err?.message || 'Unable to reach admin API.' });
+    } finally {
+      setAdminLoading(false);
+    }
+  };
+
+  const handleAdminSetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthNotice(null);
+    if (adminPassword.length < 8) {
+      setAuthError('Admin password must be at least 8 characters long.');
+      return;
+    }
+    if (adminPassword !== adminConfirmPassword) {
+      setAuthError('Admin passwords do not match.');
+      return;
+    }
+    setAuthLoading(true);
+    try {
+      const res = await fetch('/api/public/client-portal/admin/setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: adminEmail.trim(),
+          name: adminNameInput.trim() || 'Portal Administrator',
+          password: adminPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setAuthError(data.error || 'Could not claim admin setup.');
+        return;
+      }
+      setAdminPassword('');
+      setAdminConfirmPassword('');
+      setAdminToken(data.token);
+      setAdminIdentity(data.admin);
+      setAdminStatus({
+        loaded: true,
+        configured: true,
+        envOverride: false,
+        canClaimSetup: false,
+        adminEmailHint: data.admin.email,
+      });
+      await loadAdminOverview(data.token);
+    } catch (err: any) {
+      setAuthError(err?.message || 'Network error configuring admin login.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleAdminLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthNotice(null);
+    setAuthLoading(true);
+    try {
+      const res = await fetch('/api/public/client-portal/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: adminEmail.trim(),
+          password: adminPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        if (data.needsSetup) {
+          setAdminStatus((prev) => ({ ...prev, loaded: true, configured: false, canClaimSetup: true }));
+        }
+        setAuthError(data.error || 'Admin sign in failed.');
+        return;
+      }
+      setAdminPassword('');
+      setAdminToken(data.token);
+      setAdminIdentity(data.admin);
+      await loadAdminOverview(data.token);
+    } catch (err: any) {
+      setAuthError(err?.message || 'Unable to reach admin sign in.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleAdminToggleAccess = async (app: ClientProgramProfile, enable: boolean) => {
+    if (!adminToken) return;
+    setAdminActionBusyId(app.id);
+    setAdminBanner(null);
+    try {
+      const res = await fetch(`/api/public/client-portal/admin/applications/${encodeURIComponent(app.id)}/access`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ portalAccessEnabled: enable }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setAdminBanner({ type: 'error', text: data.error || 'Could not update portal access.' });
+        return;
+      }
+      setAdminBanner({
+        type: 'success',
+        text: `Portal access ${enable ? 'enabled' : 'disabled'} for ${app.clientName} (${app.clientFileNumber}).`,
+      });
+      await loadAdminOverview();
+    } catch (err: any) {
+      setAdminBanner({ type: 'error', text: err?.message || 'Error updating access.' });
+    } finally {
+      setAdminActionBusyId(null);
+    }
+  };
+
+  const handleAdminClearPassword = async (app: ClientProgramProfile) => {
+    if (!adminToken) return;
+    setAdminActionBusyId(app.id);
+    setAdminBanner(null);
+    try {
+      const res = await fetch(`/api/public/client-portal/admin/applications/${encodeURIComponent(app.id)}/access`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ clearPassword: true }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setAdminBanner({ type: 'error', text: data.error || 'Could not reset client password.' });
+        return;
+      }
+      setAdminBanner({
+        type: 'success',
+        text: `Cleared portal password for ${app.clientName}. Client can reactivate with File # ${app.clientFileNumber}.`,
+      });
+      await loadAdminOverview();
+    } catch (err: any) {
+      setAdminBanner({ type: 'error', text: err?.message || 'Error resetting password.' });
+    } finally {
+      setAdminActionBusyId(null);
+    }
+  };
+
+  const handleAdminViewAttachment = async (appId: string, doc: GeneratedAttachmentDoc) => {
+    if (!adminToken) return;
+    setLoadingAttachmentId(doc.id);
+    try {
+      const res = await fetch(
+        `/api/public/client-portal/admin/applications/${encodeURIComponent(appId)}/attachments/${encodeURIComponent(doc.id)}`,
+        { headers: { Authorization: `Bearer ${adminToken}` } }
+      );
+      if (!res.ok) {
+        setAdminBanner({ type: 'error', text: 'Could not retrieve encrypted attachment.' });
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      setPreviewDoc({
+        title: doc.title || doc.filename,
+        filename: doc.filename,
+        url,
+        mimeType: doc.mimeType || 'application/pdf',
+      });
+    } finally {
+      setLoadingAttachmentId(null);
+    }
+  };
+
+  const handleAdminSendInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminToken) return;
+    setAdminInviteBusy(true);
+    setAdminBanner(null);
+    try {
+      const res = await fetch('/api/public/client-portal/admin/invite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          clientName: adminInviteName.trim(),
+          email: adminInviteEmail.trim(),
+          fileNumber: adminInviteFile.trim() || undefined,
+          customMessage: adminInviteMessage.trim() || undefined,
+          includeApplicationLink: adminInviteIncludeApp,
+          appOrigin: typeof window !== 'undefined' ? window.location.origin : '',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setAdminBanner({ type: 'error', text: data.error || 'Could not send portal invite.' });
+        return;
+      }
+      setAdminBanner({
+        type: data.emailSent ? 'success' : 'error',
+        text: data.emailSent
+          ? `Portal invitation emailed to ${adminInviteEmail.trim()}.`
+          : `Invite link logged, but email delivery failed (${data.emailError || 'SMTP not configured'}). Copy link: ${data.portalLink}`,
+      });
+      if (data.emailSent) {
+        setAdminInviteName('');
+        setAdminInviteEmail('');
+        setAdminInviteFile('');
+        setAdminInviteMessage('');
+      }
+      await loadAdminOverview();
+    } catch (err: any) {
+      setAdminBanner({ type: 'error', text: err?.message || 'Error sending invite.' });
+    } finally {
+      setAdminInviteBusy(false);
+    }
+  };
+
+  const handleAdminReplyInquiry = async (inq: ClientHelpdeskInquiry) => {
+    if (!adminToken) return;
+    const draft = adminReplyDrafts[inq.id];
+    const message = draft?.message?.trim() || '';
+    const status = draft?.status || inq.status || 'In Progress';
+    if (!message) return;
+    setAdminActionBusyId(inq.id);
+    setAdminBanner(null);
+    try {
+      const res = await fetch(`/api/public/client-portal/admin/inquiries/${encodeURIComponent(inq.id)}/reply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ message, status }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setAdminBanner({ type: 'error', text: data.error || 'Could not post reply.' });
+        return;
+      }
+      setAdminReplyDrafts((prev) => ({ ...prev, [inq.id]: { message: '', status } }));
+      setAdminBanner({ type: 'success', text: `Reply sent for inquiry ${inq.inquiryNumber}.` });
+      await loadAdminOverview();
+    } catch (err: any) {
+      setAdminBanner({ type: 'error', text: err?.message || 'Error replying to inquiry.' });
+    } finally {
+      setAdminActionBusyId(null);
+    }
+  };
+
   const handleSignOut = () => {
     closePreviewDoc();
     setAuthToken(null);
@@ -468,7 +823,15 @@ const ClientPortalApp: React.FC<ClientPortalAppProps> = ({ initialMode = 'client
     setSelectedAppId(null);
     setInquiries([]);
     setLoginPassword('');
-    setShowLoginPassword(false);
+    setAdminToken(null);
+    setAdminIdentity(null);
+    setAdminPassword('');
+    setAdminConfirmPassword('');
+    setAdminApplications([]);
+    setAdminAccounts([]);
+    setAdminInquiries([]);
+    setAdminInvites([]);
+    setAdminBanner(null);
   };
 
   const fetchSecureAttachmentBlobUrl = async (
@@ -938,13 +1301,13 @@ const ClientPortalApp: React.FC<ClientPortalAppProps> = ({ initialMode = 'client
             onClick={() => setPortalMode('client')}
             className="flex items-center gap-3 min-w-0 text-left group shrink-0"
           >
-            <div className="h-9 aspect-video rounded-md overflow-hidden bg-[#0B1526] border border-slate-200 shrink-0 flex items-center justify-center">
+            <div className="h-9 px-1.5 rounded-md overflow-hidden bg-white border border-slate-200 shrink-0 flex items-center justify-center">
               <img
-                src={CLIENT_PORTAL_LOGO_GIF}
+                src={CLIENT_PORTAL_LOGO_URL}
                 alt="myAMPCG"
                 referrerPolicy="no-referrer"
                 onError={handleLogoFallback}
-                className="w-full h-full object-contain"
+                className="h-7 w-auto object-contain"
               />
             </div>
             <span
@@ -994,6 +1357,23 @@ const ClientPortalApp: React.FC<ClientPortalAppProps> = ({ initialMode = 'client
                   style={FONT_MONO}
                 >
                   {clientIdentity.email}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="px-3.5 py-2 text-xs font-semibold text-slate-700 hover:text-rose-700 border border-slate-200 hover:border-rose-200 rounded-lg bg-white hover:bg-rose-50 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out</span>
+                </button>
+              </>
+            ) : adminToken && adminIdentity ? (
+              <>
+                <span
+                  className="hidden xl:inline text-xs text-slate-600 font-semibold whitespace-nowrap"
+                  style={FONT_MONO}
+                >
+                  ADMIN · {adminIdentity.email}
                 </span>
                 <button
                   type="button"
@@ -1058,7 +1438,7 @@ const ClientPortalApp: React.FC<ClientPortalAppProps> = ({ initialMode = 'client
       {/* Main Content */}
       <main
         className={`flex-1 w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 ${
-          portalMode === 'apply' || authToken ? 'max-w-7xl' : 'max-w-6xl flex flex-col justify-center'
+          portalMode === 'apply' || authToken || adminToken ? 'max-w-7xl' : 'max-w-6xl flex flex-col justify-center'
         }`}
       >
         {portalMode === 'apply' ? (
@@ -1137,14 +1517,14 @@ const ClientPortalApp: React.FC<ClientPortalAppProps> = ({ initialMode = 'client
                   </div>
                 </div>
 
-                <div className="w-full sm:w-80 lg:w-[340px] shrink-0">
-                  <div className="aspect-video w-full rounded-xl overflow-hidden bg-slate-950 border border-white/10 shadow-2xl">
+                <div className="w-full sm:w-80 lg:w-[320px] shrink-0">
+                  <div className="w-full rounded-xl overflow-hidden bg-white p-5 border border-white/15 shadow-2xl flex items-center justify-center">
                     <img
-                      src={CLIENT_PORTAL_LOGO_GIF}
+                      src={CLIENT_PORTAL_LOGO_URL}
                       alt="AMPCG Client Support & Subsidy Compliance"
                       referrerPolicy="no-referrer"
                       onError={handleLogoFallback}
-                      className="w-full h-full object-contain"
+                      className="w-full h-auto max-h-36 object-contain"
                     />
                   </div>
                 </div>
@@ -1403,20 +1783,498 @@ const ClientPortalApp: React.FC<ClientPortalAppProps> = ({ initialMode = 'client
               </section>
             </div>
           </div>
+        ) : adminToken && adminIdentity ? (
+          /* AUTHENTICATED CLIENT PORTAL ADMIN CONSOLE */
+          <div className="space-y-6 w-full">
+            <div className="bg-[#0B1526] text-white rounded-2xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-lg">
+              <div className="space-y-1">
+                <p className="text-xs font-semibold uppercase tracking-widest text-sky-400" style={FONT_MONO}>
+                  Client Portal Administration · portal.myampcg.online
+                </p>
+                <h1 className="text-2xl font-extrabold tracking-tight" style={FONT_DISPLAY}>
+                  {adminIdentity.name || 'Portal Administrator'}
+                </h1>
+                <p className="text-xs text-slate-300" style={FONT_MONO}>
+                  Signed in as {adminIdentity.email}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => loadAdminOverview()}
+                  disabled={adminLoading}
+                  className="px-3.5 py-2 bg-white/10 hover:bg-white/20 border border-white/20 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${adminLoading ? 'animate-spin' : ''}`} />
+                  <span>Refresh Data</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdminTab('invite')}
+                  className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Invite Client</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="px-3.5 py-2 bg-rose-600/90 hover:bg-rose-600 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Admin Stats Band */}
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+              {[
+                { label: 'Applications', value: adminStats.totalApplications, accent: 'text-slate-900' },
+                { label: 'Registered Accounts', value: adminStats.totalAccounts, accent: 'text-blue-700' },
+                { label: 'Open Inquiries', value: adminStats.openInquiries, accent: 'text-amber-700' },
+                { label: 'Invites Sent', value: adminStats.invitesSent, accent: 'text-emerald-700' },
+                { label: 'Disabled Access', value: adminStats.disabledCount, accent: 'text-rose-700' },
+              ].map((s) => (
+                <div key={s.label} className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+                  <p className="text-xs font-medium text-slate-500">{s.label}</p>
+                  <p className={`text-2xl font-extrabold tabular-nums mt-1 ${s.accent}`} style={FONT_MONO}>
+                    {s.value}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            {adminBanner && (
+              <div
+                className={`p-3.5 rounded-xl border text-xs flex items-center justify-between gap-3 ${
+                  adminBanner.type === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-rose-50 border-rose-200 text-rose-900'
+                }`}
+              >
+                <span className="break-all">{adminBanner.text}</span>
+                <button
+                  type="button"
+                  onClick={() => setAdminBanner(null)}
+                  className="text-slate-500 hover:text-slate-800 font-semibold shrink-0"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {/* Admin Section Tabs */}
+            <div className="flex items-center gap-6 border-b border-slate-200 overflow-x-auto text-sm font-semibold">
+              {(
+                [
+                  { id: 'applications', label: `Applications & Access (${adminApplications.length})` },
+                  { id: 'invite', label: 'Invite Client' },
+                  { id: 'inquiries', label: `Helpdesk Inquiries (${adminInquiries.length})` },
+                  { id: 'accounts', label: `Registered Accounts (${adminAccounts.length})` },
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setAdminTab(t.id)}
+                  className={`pb-3 border-b-2 whitespace-nowrap shrink-0 transition-colors ${
+                    adminTab === t.id
+                      ? 'border-blue-700 text-slate-900'
+                      : 'border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {adminTab === 'applications' && (
+              <section className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+                <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <input
+                    type="text"
+                    value={adminSearch}
+                    onChange={(e) => setAdminSearch(e.target.value)}
+                    placeholder="Filter by client name, email, or file #..."
+                    className={`${inputBaseClass} max-w-md`}
+                  />
+                  <span className="text-xs text-slate-500" style={FONT_MONO}>
+                    {typeof window !== 'undefined' ? `${window.location.origin}/?portal=client` : '/?portal=client'}
+                  </span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                      <tr>
+                        <th className="px-4 py-3">File #</th>
+                        <th className="px-4 py-3">Client</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3">Access</th>
+                        <th className="px-4 py-3">Attachments</th>
+                        <th className="px-4 py-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {adminApplications
+                        .filter((a) => {
+                          const q = adminSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          return (
+                            String(a.clientName || '').toLowerCase().includes(q) ||
+                            String(a.email || '').toLowerCase().includes(q) ||
+                            String(a.clientFileNumber || '').toLowerCase().includes(q)
+                          );
+                        })
+                        .map((app) => {
+                          const enabled = app.portalAccessEnabled !== false;
+                          const directUrl =
+                            typeof window !== 'undefined'
+                              ? `${window.location.origin}/?portal=client${app.email ? `&email=${encodeURIComponent(app.email)}` : ''}${app.clientFileNumber ? `&fileNumber=${encodeURIComponent(app.clientFileNumber)}` : ''}`
+                              : `/?portal=client`;
+                          const idDoc = (app.generatedAttachments || []).find((d) => d.key === PROOF_OF_ID_CHECKLIST_KEY);
+                          const packetDoc = (app.generatedAttachments || []).find((d) => d.isCombinedPacket || d.key === 'combined_packet');
+                          return (
+                            <tr key={app.id} className="hover:bg-slate-50/70">
+                              <td className="px-4 py-3 font-mono text-slate-700 whitespace-nowrap">
+                                {app.clientFileNumber || 'PENDING'}
+                              </td>
+                              <td className="px-4 py-3">
+                                <p className="font-semibold text-slate-900">{app.clientName}</p>
+                                <p className="text-slate-500 font-mono">{app.email || 'No email'}</p>
+                              </td>
+                              <td className="px-4 py-3">
+                                <span className={`font-semibold ${getStatusTextClass(app.status || '')}`}>
+                                  {app.status || 'Submitted'}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap">
+                                <span className={enabled ? 'text-emerald-700 font-semibold' : 'text-rose-700 font-semibold'}>
+                                  {enabled ? 'Enabled' : 'Disabled'}
+                                </span>
+                                <span className="block text-[11px] text-slate-500">
+                                  {app.portalPasswordSet ? 'Password Set' : 'File # Claim'}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap">
+                                <div className="flex flex-wrap gap-1.5">
+                                  {idDoc && (
+                                    <button
+                                      type="button"
+                                      disabled={loadingAttachmentId === idDoc.id}
+                                      onClick={() => handleAdminViewAttachment(app.id, idDoc)}
+                                      className="px-2 py-1 border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded font-semibold inline-flex items-center gap-1"
+                                    >
+                                      <Lock className="w-3 h-3" />
+                                      <span>ID</span>
+                                    </button>
+                                  )}
+                                  {packetDoc && (
+                                    <button
+                                      type="button"
+                                      disabled={loadingAttachmentId === packetDoc.id}
+                                      onClick={() => handleAdminViewAttachment(app.id, packetDoc)}
+                                      className="px-2 py-1 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded font-semibold"
+                                    >
+                                      Packet
+                                    </button>
+                                  )}
+                                  {!idDoc && !packetDoc && <span className="text-slate-400">None</span>}
+                                </div>
+                              </td>
+                              <td className="px-4 py-3 text-right whitespace-nowrap">
+                                <div className="inline-flex flex-wrap justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (navigator.clipboard) navigator.clipboard.writeText(directUrl).catch(() => {});
+                                      setAdminCopiedId(app.id);
+                                      setTimeout(() => setAdminCopiedId(null), 1800);
+                                    }}
+                                    className="px-2.5 py-1 border border-slate-300 rounded text-slate-700 hover:bg-slate-100 font-semibold inline-flex items-center gap-1"
+                                  >
+                                    {adminCopiedId === app.id ? (
+                                      <Check className="w-3 h-3 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="w-3 h-3" />
+                                    )}
+                                    <span>{adminCopiedId === app.id ? 'Copied' : 'Link'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={adminActionBusyId === app.id}
+                                    onClick={() => handleAdminToggleAccess(app, !enabled)}
+                                    className={`px-2.5 py-1 rounded font-semibold ${
+                                      enabled
+                                        ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'
+                                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                    }`}
+                                  >
+                                    {enabled ? 'Disable' : 'Enable'}
+                                  </button>
+                                  {app.portalPasswordSet && (
+                                    <button
+                                      type="button"
+                                      disabled={adminActionBusyId === app.id}
+                                      onClick={() => handleAdminClearPassword(app)}
+                                      className="px-2.5 py-1 border border-slate-300 rounded text-slate-700 hover:bg-slate-100 font-semibold"
+                                    >
+                                      Reset PW
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      {adminApplications.length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                            No client applications submitted yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
+
+            {adminTab === 'invite' && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <section className="lg:col-span-6 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
+                  <div className="border-b border-slate-100 pb-3">
+                    <h2 className="text-base font-bold text-slate-900" style={FONT_DISPLAY}>
+                      Send Client Portal Invitation
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Dispatched from <span className="font-mono">helpdesk@myampcg.online</span> with direct link to the Client Portal.
+                    </p>
+                  </div>
+                  <form onSubmit={handleAdminSendInvite} className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Client Name</label>
+                        <input
+                          value={adminInviteName}
+                          onChange={(e) => setAdminInviteName(e.target.value)}
+                          placeholder="Applicant Full Name"
+                          className={inputBaseClass}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Client Email *</label>
+                        <input
+                          type="email"
+                          required
+                          value={adminInviteEmail}
+                          onChange={(e) => setAdminInviteEmail(e.target.value)}
+                          placeholder="client@example.com"
+                          className={inputBaseClass}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Confirmation File # (Optional)</label>
+                      <input
+                        value={adminInviteFile}
+                        onChange={(e) => setAdminInviteFile(e.target.value)}
+                        placeholder="CF-123456"
+                        style={FONT_MONO}
+                        className={inputBaseClass}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Personal Message (Optional)</label>
+                      <textarea
+                        rows={3}
+                        value={adminInviteMessage}
+                        onChange={(e) => setAdminInviteMessage(e.target.value)}
+                        placeholder="Optional instructions for this applicant..."
+                        className={`${inputBaseClass} resize-none`}
+                      />
+                    </div>
+                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={adminInviteIncludeApp}
+                        onChange={(e) => setAdminInviteIncludeApp(e.target.checked)}
+                        className="w-4 h-4 rounded border-slate-300 text-blue-600"
+                      />
+                      <span>Include Program Application link (/?apply=0059) in invite</span>
+                    </label>
+                    <button
+                      type="submit"
+                      disabled={adminInviteBusy}
+                      className="w-full py-2.5 bg-blue-700 hover:bg-blue-800 disabled:bg-slate-400 text-white rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-2"
+                    >
+                      <Send className="w-4 h-4" />
+                      <span>{adminInviteBusy ? 'Sending Invite...' : 'Send Portal Invite Email'}</span>
+                    </button>
+                  </form>
+                </section>
+
+                <section className="lg:col-span-6 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-3">
+                  <h2 className="text-base font-bold text-slate-900 border-b border-slate-100 pb-3" style={FONT_DISPLAY}>
+                    Recent Invitations ({adminInvites.length})
+                  </h2>
+                  {adminInvites.length === 0 ? (
+                    <p className="text-xs text-slate-500 py-8 text-center">No invitations sent yet.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-100 max-h-[380px] overflow-y-auto text-xs">
+                      {adminInvites.map((inv) => (
+                        <div key={inv.id} className="py-3 flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 truncate">{inv.clientName} · {inv.email}</p>
+                            <p className="text-[11px] text-slate-500 font-mono">
+                              {inv.fileNumber ? `${inv.fileNumber} · ` : ''}{new Date(inv.sentAt).toLocaleString()}
+                            </p>
+                          </div>
+                          <span className={`font-semibold shrink-0 ${inv.emailSent ? 'text-emerald-700' : 'text-amber-700'}`}>
+                            {inv.emailSent ? 'Sent' : 'Link Created'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
+            )}
+
+            {adminTab === 'inquiries' && (
+              <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
+                {adminInquiries.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-10 text-center">No client helpdesk inquiries found.</p>
+                ) : (
+                  <div className="divide-y divide-slate-200">
+                    {adminInquiries.map((inq) => {
+                      const draft = adminReplyDrafts[inq.id] || { message: '', status: inq.status || 'In Progress' };
+                      return (
+                        <div key={inq.id} className="py-5 first:pt-0 last:pb-0 space-y-3 text-xs">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-bold text-slate-900">{inq.subject}</p>
+                              <p className="text-[11px] text-slate-500 font-mono">
+                                {inq.inquiryNumber} · {inq.name} ({inq.email}) · {inq.category} · {inq.priority}
+                              </p>
+                            </div>
+                            <span className={`font-bold ${getStatusTextClass(inq.status)}`}>{inq.status}</span>
+                          </div>
+                          <div className="space-y-2 pl-3 border-l border-slate-200">
+                            {(inq.updates || []).map((u, idx) => (
+                              <div key={idx}>
+                                <p className="font-semibold text-slate-800">
+                                  {u.author}{' '}
+                                  <span className="font-mono font-normal text-slate-400">
+                                    · {new Date(u.timestamp).toLocaleString()}
+                                  </span>
+                                </p>
+                                <p className="text-slate-600 whitespace-pre-wrap">{u.message}</p>
+                              </div>
+                            ))}
+                          </div>
+                          <div className="grid grid-cols-1 md:grid-cols-12 gap-2 pt-1">
+                            <input
+                              value={draft.message}
+                              onChange={(e) =>
+                                setAdminReplyDrafts((prev) => ({
+                                  ...prev,
+                                  [inq.id]: { ...draft, message: e.target.value },
+                                }))
+                              }
+                              placeholder="Write reply to client..."
+                              className={`${inputBaseClass} md:col-span-7 py-2 text-xs`}
+                            />
+                            <select
+                              value={draft.status}
+                              onChange={(e) =>
+                                setAdminReplyDrafts((prev) => ({
+                                  ...prev,
+                                  [inq.id]: { ...draft, status: e.target.value },
+                                }))
+                              }
+                              className={`${inputBaseClass} md:col-span-3 py-2 text-xs`}
+                            >
+                              <option value="Open">Open</option>
+                              <option value="In Progress">In Progress</option>
+                              <option value="Resolved">Resolved</option>
+                              <option value="Closed">Closed</option>
+                            </select>
+                            <button
+                              type="button"
+                              disabled={adminActionBusyId === inq.id || !draft.message.trim()}
+                              onClick={() => handleAdminReplyInquiry(inq)}
+                              className="md:col-span-2 px-3 py-2 bg-blue-700 hover:bg-blue-800 disabled:bg-slate-400 text-white rounded-lg font-semibold"
+                            >
+                              Reply
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {adminTab === 'accounts' && (
+              <section className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                      <tr>
+                        <th className="px-4 py-3">Name</th>
+                        <th className="px-4 py-3">Email</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3">Registered</th>
+                        <th className="px-4 py-3">Last Login</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {adminAccounts.map((acc) => (
+                        <tr key={acc.id}>
+                          <td className="px-4 py-3 font-semibold text-slate-900">{acc.fullName}</td>
+                          <td className="px-4 py-3 font-mono text-slate-600">{acc.email}</td>
+                          <td className="px-4 py-3">
+                            <span className={acc.portalAccessEnabled ? 'text-emerald-700 font-semibold' : 'text-rose-700 font-semibold'}>
+                              {acc.portalAccessEnabled ? 'Enabled' : 'Disabled'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 font-mono text-slate-500">
+                            {acc.createdAt ? new Date(acc.createdAt).toLocaleDateString() : '—'}
+                          </td>
+                          <td className="px-4 py-3 font-mono text-slate-500">
+                            {acc.lastLoginAt ? new Date(acc.lastLoginAt).toLocaleString() : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                      {adminAccounts.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="px-4 py-10 text-center text-slate-500">
+                            No registered client accounts yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
+          </div>
         ) : !authToken ? (
           /* UNAUTHENTICATED CLIENT PORTAL SPLIT (portal.myampcg.online) */
           <div className="grid grid-cols-1 lg:grid-cols-12 rounded-2xl overflow-hidden border border-slate-200 shadow-xl bg-white items-stretch">
             {/* Left Deep Navy Brand Showcase Panel */}
             <section className="lg:col-span-6 bg-[#0B1526] text-white p-7 sm:p-10 lg:p-12 flex flex-col justify-between gap-8">
               <div className="space-y-7">
-                {/* Prominent 16:9 Animated Brand Logo */}
-                <div className="aspect-video w-full rounded-xl overflow-hidden bg-slate-950 border border-white/10 shadow-2xl">
+                {/* Crisp Fast-Loading Official Brand Logo */}
+                <div className="w-full rounded-xl overflow-hidden bg-white p-6 border border-white/15 shadow-2xl flex items-center justify-center">
                   <img
-                    src={CLIENT_PORTAL_LOGO_GIF}
-                    alt="myAMPCG Client Portal Animated Logo"
+                    src={CLIENT_PORTAL_LOGO_URL}
+                    alt="myAMPCG Client Portal Logo"
                     referrerPolicy="no-referrer"
                     onError={handleLogoFallback}
-                    className="w-full h-full object-contain"
+                    className="w-full h-auto max-h-40 object-contain"
                   />
                 </div>
 
@@ -1508,12 +2366,13 @@ const ClientPortalApp: React.FC<ClientPortalAppProps> = ({ initialMode = 'client
             {/* Right Clean Authentication Form Panel */}
             <section className="lg:col-span-6 p-7 sm:p-10 lg:p-12 flex flex-col justify-center space-y-6">
               {/* Clean Underline Auth Mode Switcher */}
-              <div className="flex items-center gap-6 border-b border-slate-200 overflow-x-auto">
+              <div className="flex items-center gap-5 border-b border-slate-200 overflow-x-auto">
                 {(
                   [
                     { id: 'password', label: 'Sign In' },
                     { id: 'claim', label: 'Activate File #' },
                     { id: 'reset', label: 'Reset Password' },
+                    { id: 'admin', label: 'Admin' },
                   ] as const
                 ).map((modeItem) => {
                   const active = authView === modeItem.id;
@@ -1833,6 +2692,121 @@ const ClientPortalApp: React.FC<ClientPortalAppProps> = ({ initialMode = 'client
                 </form>
               )}
 
+              {authView === 'admin' && (
+                <form
+                  onSubmit={adminStatus.canClaimSetup ? handleAdminSetup : handleAdminLogin}
+                  className="space-y-4"
+                >
+                  <div className="space-y-1">
+                    <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight" style={FONT_DISPLAY}>
+                      {adminStatus.canClaimSetup
+                        ? 'Claim Client Portal Admin'
+                        : 'Client Portal Admin Sign In'}
+                    </h2>
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      {adminStatus.canClaimSetup
+                        ? 'No admin password is configured yet. Create the administrator account to manage client portal access, invites, and inquiries.'
+                        : 'Sign in with your administrator credentials to manage client applications, access toggles, invites, and helpdesk inquiries.'}
+                    </p>
+                  </div>
+
+                  {adminStatus.canClaimSetup && (
+                    <div>
+                      <label htmlFor="admin-setup-name" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        Administrator Name
+                      </label>
+                      <input
+                        id="admin-setup-name"
+                        value={adminNameInput}
+                        onChange={(e) => setAdminNameInput(e.target.value)}
+                        placeholder="Portal Administrator"
+                        className={inputBaseClass}
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label htmlFor="admin-email" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Admin Email Address *
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="admin-email"
+                        type="email"
+                        required
+                        autoComplete="username"
+                        value={adminEmail}
+                        onChange={(e) => setAdminEmail(e.target.value)}
+                        placeholder={adminStatus.adminEmailHint || 'admin@myampcg.online'}
+                        className={`${inputBaseClass} pl-10`}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="admin-password" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      {adminStatus.canClaimSetup ? 'Create Admin Password (8+ chars) *' : 'Admin Password *'}
+                    </label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
+                      <MaskedLoginInput
+                        id="admin-password"
+                        required
+                        minLength={adminStatus.canClaimSetup ? 8 : 1}
+                        autoComplete={adminStatus.canClaimSetup ? 'new-password' : 'current-password'}
+                        value={adminPassword}
+                        onChange={(e) => setAdminPassword(e.target.value)}
+                        onKeyDown={handlePasswordKeyEvent}
+                        onKeyUp={handlePasswordKeyEvent}
+                        placeholder="********"
+                        className={`${inputBaseClass} pl-10 pr-4`}
+                      />
+                    </div>
+                  </div>
+
+                  {adminStatus.canClaimSetup && (
+                    <div>
+                      <label htmlFor="admin-confirm-password" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        Confirm Admin Password *
+                      </label>
+                      <div className="relative">
+                        <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
+                        <MaskedLoginInput
+                          id="admin-confirm-password"
+                          required
+                          minLength={8}
+                          autoComplete="new-password"
+                          value={adminConfirmPassword}
+                          onChange={(e) => setAdminConfirmPassword(e.target.value)}
+                          placeholder="********"
+                          className={`${inputBaseClass} pl-10 pr-4`}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {isCapsLockOn && (
+                    <p className="text-[11px] font-medium text-amber-700">Caps Lock is currently turned on.</p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={authLoading}
+                    className="w-full py-3 px-4 bg-[#0B1526] hover:bg-slate-800 disabled:bg-slate-400 text-white text-sm font-semibold rounded-lg inline-flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-sky-300" />
+                    <span>
+                      {authLoading
+                        ? 'Authenticating...'
+                        : adminStatus.canClaimSetup
+                        ? 'Create Admin Account & Sign In'
+                        : 'Sign In to Admin Console'}
+                    </span>
+                  </button>
+                </form>
+              )}
+
               <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
                 <span>Need assistance accessing your file?</span>
                 <button
@@ -1851,13 +2825,13 @@ const ClientPortalApp: React.FC<ClientPortalAppProps> = ({ initialMode = 'client
             {/* Desktop Left Sidebar Navigation */}
             <aside className="hidden lg:flex flex-col sticky top-24 bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
               <div className="p-5 bg-[#0B1526] text-white space-y-3">
-                <div className="aspect-video w-full rounded-lg overflow-hidden bg-slate-950 border border-white/10">
+                <div className="w-full rounded-lg overflow-hidden bg-white p-3 border border-white/15 flex items-center justify-center">
                   <img
-                    src={CLIENT_PORTAL_LOGO_GIF}
+                    src={CLIENT_PORTAL_LOGO_URL}
                     alt="myAMPCG Client Portal"
                     referrerPolicy="no-referrer"
                     onError={handleLogoFallback}
-                    className="w-full h-full object-contain"
+                    className="w-full h-auto max-h-16 object-contain"
                   />
                 </div>
                 <div className="flex items-center gap-2.5 pt-1 min-w-0">

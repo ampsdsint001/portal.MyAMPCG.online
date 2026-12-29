@@ -19,8 +19,7 @@ const SignDocumentModal: React.FC<SignDocumentModalProps> = ({ user, files, onCl
   const [step, setStep] = useState<'select' | 'edit' | 'layout' | 'confirm' | 'pin'>('select');
   const [selectedFile, setSelectedFile] = useState<ManagedFile | null>(null);
   const [signature, setSignature] = useState<string | null>(null);
-  const [signatureType, setSignatureType] = useState<'draw' | 'type' | 'upload'>('draw');
-  const [typedSignature, setTypedSignature] = useState('');
+  const [signatureType, setSignatureType] = useState<'draw' | 'upload'>('draw');
   const [attachment, setAttachment] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
@@ -112,41 +111,63 @@ const SignDocumentModal: React.FC<SignDocumentModalProps> = ({ user, files, onCl
       if (!ctx) return;
 
       let drawing = false;
+      // Match internal resolution to 2x display size for crisp ink precision
+      const initialRect = canvas.getBoundingClientRect();
+      const dpr = Math.max(window.devicePixelRatio || 1, 2);
+      if (initialRect.width > 0 && initialRect.height > 0) {
+        canvas.width = Math.round(initialRect.width * dpr);
+        canvas.height = Math.round(initialRect.height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      let lastX = 0;
+      let lastY = 0;
+
       const getPos = (e: MouseEvent | TouchEvent) => {
         const rect = canvas.getBoundingClientRect();
-        const clientX = 'touches' in e ? (e as TouchEvent).touches[0].clientX : (e as MouseEvent).clientX;
-        const clientY = 'touches' in e ? (e as TouchEvent).touches[0].clientY : (e as MouseEvent).clientY;
-        
-        // Scale coordinates to match internal canvas resolution
-        const scaleX = canvas.width / rect.width;
-        const scaleY = canvas.height / rect.height;
-        
-        return { 
-          x: (clientX - rect.left) * scaleX, 
-          y: (clientY - rect.top) * scaleY 
+        const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
+        const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
+        return {
+          x: clientX - rect.left,
+          y: clientY - rect.top
         };
       };
 
       const startDrawing = (e: MouseEvent | TouchEvent) => {
         drawing = true;
         const { x, y } = getPos(e);
+        lastX = x;
+        lastY = y;
+        ctx.fillStyle = '#0a1f44';
+        ctx.strokeStyle = '#0a1f44';
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 3.2;
         ctx.beginPath();
-        ctx.moveTo(x, y);
+        ctx.arc(x, y, 1.7, 0, Math.PI * 2);
+        ctx.fill();
       };
 
       const draw = (e: MouseEvent | TouchEvent) => {
         if (!drawing) return;
         e.preventDefault();
         const { x, y } = getPos(e);
-        ctx.lineWidth = 3;
+        const midX = (lastX + x) / 2;
+        const midY = (lastY + y) / 2;
+        ctx.lineWidth = 3.2;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-        ctx.strokeStyle = '#000';
+        ctx.strokeStyle = '#0a1f44';
+        ctx.beginPath();
+        ctx.moveTo(lastX, lastY);
+        ctx.quadraticCurveTo(lastX, lastY, midX, midY);
         ctx.lineTo(x, y);
         ctx.stroke();
+        lastX = x;
+        lastY = y;
       };
 
-      const stopDrawing = () => drawing = false;
+      const stopDrawing = () => { drawing = false; };
 
       canvas.addEventListener('mousedown', startDrawing as any);
       canvas.addEventListener('mousemove', draw as any);
@@ -164,12 +185,17 @@ const SignDocumentModal: React.FC<SignDocumentModalProps> = ({ user, files, onCl
         canvas.removeEventListener('touchend', stopDrawing);
       };
     }
-  }, [step]);
+  }, [step, signatureType]);
 
   const handleClearSignature = () => {
     if (canvasRef.current) {
       const ctx = canvasRef.current.getContext('2d');
-      ctx?.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
+      if (ctx) {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
+        ctx.restore();
+      }
       setSignature(null);
     }
   };
@@ -199,23 +225,8 @@ const SignDocumentModal: React.FC<SignDocumentModalProps> = ({ user, files, onCl
 
   const handleProceedToLayout = () => {
     if (signatureType === 'draw' && canvasRef.current) {
-      const dataUrl = canvasRef.current.toDataURL();
+      const dataUrl = canvasRef.current.toDataURL('image/png');
       setSignature(dataUrl);
-    } else if (signatureType === 'type' && typedSignature) {
-      const canvas = document.createElement('canvas');
-      canvas.width = 600;
-      canvas.height = 150;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.fillStyle = 'white';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.font = 'italic 60px serif';
-        ctx.fillStyle = 'black';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(typedSignature, canvas.width / 2, canvas.height / 2);
-        setSignature(canvas.toDataURL());
-      }
     }
     setStep('layout');
   };
@@ -837,22 +848,18 @@ const SignDocumentModal: React.FC<SignDocumentModalProps> = ({ user, files, onCl
                       <button 
                         onClick={() => setSignatureType('draw')}
                         className={`px-3 py-1 text-[8px] font-black uppercase rounded-md transition-all ${signatureType === 'draw' ? 'bg-indigo-600 text-white shadow-sm font-extrabold' : 'text-slate-500'}`}
-                      >🖊️ Draw (Signature Pad)</button>
-                      <button 
-                        onClick={() => setSignatureType('type')}
-                        className={`px-3 py-1 text-[8px] font-black uppercase rounded-md transition-all ${signatureType === 'type' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-400'}`}
-                      >Type Name (Digital Pad Convert)</button>
+                      >Draw (Signature Pad)</button>
                       <button 
                         onClick={() => setSignatureType('upload')}
-                        className={`px-3 py-1 text-[8px] font-black uppercase rounded-md transition-all ${signatureType === 'upload' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-400'}`}
-                      >Upload Image</button>
+                        className={`px-3 py-1 text-[8px] font-black uppercase rounded-md transition-all ${signatureType === 'upload' ? 'bg-indigo-600 text-white shadow-sm font-extrabold' : 'text-slate-500'}`}
+                      >Upload Signature Image</button>
                     </div>
                   </div>
                   
                   {signatureType === 'draw' ? (
                     <div className="border-2 border-indigo-200 rounded-3xl p-3 bg-slate-50 shadow-inner">
                       <p className="text-[9px] font-extrabold text-indigo-900 mb-1 flex items-center gap-1">
-                        <span>🖊️</span> Draw actual handwritten signature on signature pad below:
+                        <span>Draw your handwritten signature on the pad below (typed signatures are not accepted):</span>
                       </p>
                       <canvas
                         ref={canvasRef}
@@ -861,23 +868,9 @@ const SignDocumentModal: React.FC<SignDocumentModalProps> = ({ user, files, onCl
                         className="w-full h-32 bg-white border border-slate-200 rounded-2xl touch-none cursor-crosshair shadow-sm"
                       />
                       <div className="flex justify-between items-center mt-2">
-                        <span className="text-[9px] text-slate-500 font-medium">Touch / Stylus / Mouse Enabled</span>
+                        <span className="text-[9px] text-slate-500 font-medium">Touch / Stylus / Mouse Enabled — Bold Navy Ink</span>
                         <button onClick={handleClearSignature} className="text-[10px] font-black text-rose-600 uppercase tracking-widest hover:underline bg-rose-50 px-2 py-0.5 rounded">Clear Signature Pad</button>
                       </div>
-                    </div>
-                  ) : signatureType === 'type' ? (
-                    <div className="border-2 border-slate-100 rounded-3xl p-6 bg-white shadow-inner">
-                      <p className="text-[9px] text-amber-700 font-bold mb-2 bg-amber-50 p-2 rounded-lg border border-amber-200">
-                        Notice: Printed typed signatures are automatically wrapped with an official Signature Pad E-Sign Verification Seal to comply with audit regulations.
-                      </p>
-                      <input 
-                        type="text"
-                        value={typedSignature}
-                        onChange={(e) => setTypedSignature(e.target.value)}
-                        placeholder="Type full legal name..."
-                        className="w-full text-2xl font-serif italic border-b-2 border-slate-200 focus:border-indigo-500 outline-none pb-2 text-center"
-                      />
-                      <p className="text-[8px] text-slate-400 text-center mt-3 uppercase font-black tracking-widest">Digital Signature Pad Conversion</p>
                     </div>
                   ) : (
                     <div 
