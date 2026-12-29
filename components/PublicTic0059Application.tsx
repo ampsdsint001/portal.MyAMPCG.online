@@ -15,6 +15,7 @@ import {
 } from '../types';
 import SignaturePad from './SignaturePad';
 import PdfCanvasViewer from './PdfCanvasViewer';
+import MaskedLoginInput from './MaskedLoginInput';
 import {
   PAYMENT_STANDARDS_TABLE,
   evaluatePaymentStandardIncome,
@@ -1734,7 +1735,7 @@ const PublicTic0059Application: React.FC<PublicTic0059ApplicationProps> = ({
         signatureDataUrl: sigDataUrl,
         signedDate,
       });
-      const pdfDataUrl = bytesToDataUrl(pdfBytes);
+      const pdfDataUrl = bytesToPdfDataUrl(pdfBytes);
       const safeFileNo = submittedReceipt.fileNumber.replace(/[^A-Za-z0-9_-]/g, '') || 'FILE';
       const filename = `${policy.filenamePrefix}_Signed_${safeFileNo}.pdf`;
 
@@ -2832,39 +2833,27 @@ const PublicTic0059Application: React.FC<PublicTic0059ApplicationProps> = ({
                       <label htmlFor="reg-password" className="block text-xs font-semibold text-slate-700 mb-1">
                         Create Password* (min 6 characters)
                       </label>
-                      <div className="relative">
-                        <input
-                          id="reg-password"
-                          type={showRegPassword ? 'text' : 'password'}
-                          required
-                          autoComplete="new-password"
-                          value={regPassword}
-                          onChange={(e) => setRegPassword(e.target.value)}
-                          placeholder="Create a password"
-                          className="w-full px-3.5 py-2.5 pr-10 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowRegPassword((s) => !s)}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-                          aria-label={showRegPassword ? 'Hide password' : 'Show password'}
-                        >
-                          {showRegPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
-                      </div>
+                      <MaskedLoginInput
+                        id="reg-password"
+                        required
+                        autoComplete="new-password"
+                        value={regPassword}
+                        onChange={(e) => setRegPassword(e.target.value)}
+                        placeholder="******"
+                        className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
                     </div>
                     <div>
                       <label htmlFor="reg-confirm-password" className="block text-xs font-semibold text-slate-700 mb-1">
                         Confirm Password*
                       </label>
-                      <input
+                      <MaskedLoginInput
                         id="reg-confirm-password"
-                        type={showRegPassword ? 'text' : 'password'}
                         required
                         autoComplete="new-password"
                         value={regConfirmPassword}
                         onChange={(e) => setRegConfirmPassword(e.target.value)}
-                        placeholder="Re-enter password"
+                        placeholder="******"
                         className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
                       />
                     </div>
@@ -2903,26 +2892,15 @@ const PublicTic0059Application: React.FC<PublicTic0059ApplicationProps> = ({
                     <label htmlFor="signin-password" className="block text-xs font-semibold text-slate-700 mb-1">
                       Password*
                     </label>
-                    <div className="relative">
-                      <input
-                        id="signin-password"
-                        type={showSignInPassword ? 'text' : 'password'}
-                        required
-                        autoComplete="current-password"
-                        value={signInPassword}
-                        onChange={(e) => setSignInPassword(e.target.value)}
-                        placeholder="Enter your password"
-                        className="w-full px-3.5 py-2.5 pr-10 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowSignInPassword((s) => !s)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-                        aria-label={showSignInPassword ? 'Hide password' : 'Show password'}
-                      >
-                        {showSignInPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
+                    <MaskedLoginInput
+                      id="signin-password"
+                      required
+                      autoComplete="current-password"
+                      value={signInPassword}
+                      onChange={(e) => setSignInPassword(e.target.value)}
+                      placeholder="******"
+                      className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                    />
                   </div>
                   <button
                     type="submit"

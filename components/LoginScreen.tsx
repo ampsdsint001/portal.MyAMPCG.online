@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import newestAnimatedLogo from '../src/assets/images/regenerated_image_1797144923237.gif';
 const ehoLogo = '/eho-logo.svg';
 import RequestAccessModal from './RequestAccessModal';
+import MaskedLoginInput from './MaskedLoginInput';
 import { User } from '../types';
 import { api } from '../services/api';
 import { 
@@ -487,28 +488,19 @@ const LoginScreen: React.FC<LoginScreenProps> = ({
                   )}
                 </div>
                 <div className="relative">
-                  <KeyRound className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
+                  <KeyRound className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
+                  <MaskedLoginInput
                     value={password}
                     onChange={(e) => {
                       setPassword(e.target.value);
                       setCredentialError('');
                     }}
                     onKeyDown={handleKeyDown}
-                    placeholder="Enter your password"
-                    className="w-full pl-10 pr-10 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 bg-gray-50 text-sm font-medium text-gray-900"
+                    placeholder="****"
+                    className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 bg-gray-50 text-sm font-medium text-gray-900"
                     autoComplete="current-password"
                     required
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 focus:outline-none"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
                 </div>
               </div>
 
@@ -652,10 +644,10 @@ const LoginScreen: React.FC<LoginScreenProps> = ({
                     </label>
                   </div>
                   <div className="relative">
-                    <KeyRound className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
+                    <KeyRound className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
+                    <MaskedLoginInput
                       id="login-verification-pin"
-                      type="password"
+                      centered
                       maxLength={4}
                       value={pinInput}
                       onChange={(e) => {
@@ -663,7 +655,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({
                         setPinInput(val);
                         setVerificationError('');
                       }}
-                      placeholder="••••"
+                      placeholder="****"
                       className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-50 text-center tracking-[0.5em] text-lg font-bold text-gray-900"
                       autoFocus
                       required
@@ -691,10 +683,10 @@ const LoginScreen: React.FC<LoginScreenProps> = ({
                     </button>
                   </div>
                   <div className="relative">
-                    <Mail className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
+                    <Mail className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
+                    <MaskedLoginInput
                       id="login-verification-otp"
-                      type="text"
+                      centered
                       inputMode="numeric"
                       maxLength={6}
                       value={otpInput}
@@ -703,7 +695,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({
                         setOtpInput(val);
                         setVerificationError('');
                       }}
-                      placeholder="••••••"
+                      placeholder="******"
                       className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-50 text-center tracking-[0.4em] text-lg font-bold text-gray-900"
                       autoFocus
                       required

@@ -44,8 +44,10 @@ import {
   generatePostSubmitPolicySignedPdfBytes,
 } from '../services/applicationPacketPdfService';
 import PublicTic0059Application from './PublicTic0059Application';
+import MaskedLoginInput from './MaskedLoginInput';
+import clientPortalLogoGif from '../src/assets/images/regenerated_image_1797144923237.gif';
 
-const CLIENT_PORTAL_LOGO_GIF = '/client-portal-logo.gif';
+const CLIENT_PORTAL_LOGO_GIF = clientPortalLogoGif;
 const HELPDESK_SHIELD_LOGO = '/assets/aistudio/Screenshot_2026-12-15_20.36.36_66a7b598.png';
 const AMPCG_LOGO_FALLBACK = '/ampcgfoundationlogo.png';
 const EHO_LOGO_URL = '/eho-logo.svg';
@@ -1605,27 +1607,18 @@ const ClientPortalApp: React.FC<ClientPortalAppProps> = ({ initialMode = 'client
                       </button>
                     </div>
                     <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
+                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
+                      <MaskedLoginInput
                         id="portal-login-password"
-                        type={showLoginPassword ? 'text' : 'password'}
                         required
                         autoComplete="current-password"
                         value={loginPassword}
                         onChange={(e) => setLoginPassword(e.target.value)}
                         onKeyDown={handlePasswordKeyEvent}
                         onKeyUp={handlePasswordKeyEvent}
-                        placeholder="••••••••"
-                        className={`${inputBaseClass} pl-10 pr-10`}
+                        placeholder="********"
+                        className={`${inputBaseClass} pl-10 pr-4`}
                       />
-                      <button
-                        type="button"
-                        onClick={() => setShowLoginPassword((v) => !v)}
-                        aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 transition-colors p-0.5"
-                      >
-                        {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
                     </div>
                     {isCapsLockOn && (
                       <p className="text-[11px] font-medium text-amber-700 mt-1.5">Caps Lock is currently turned on.</p>
@@ -1712,29 +1705,18 @@ const ClientPortalApp: React.FC<ClientPortalAppProps> = ({ initialMode = 'client
                       <label htmlFor="claim-password" className="block text-xs font-semibold text-slate-700 mb-1.5">
                         Create Password (6+ chars) *
                       </label>
-                      <div className="relative">
-                        <input
-                          id="claim-password"
-                          type={showClaimPassword ? 'text' : 'password'}
-                          required
-                          minLength={6}
-                          autoComplete="new-password"
-                          value={claimNewPassword}
-                          onChange={(e) => setClaimNewPassword(e.target.value)}
-                          onKeyDown={handlePasswordKeyEvent}
-                          onKeyUp={handlePasswordKeyEvent}
-                          placeholder="••••••••"
-                          className={`${inputBaseClass} pr-10`}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowClaimPassword((v) => !v)}
-                          aria-label={showClaimPassword ? 'Hide password' : 'Show password'}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5"
-                        >
-                          {showClaimPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
-                      </div>
+                      <MaskedLoginInput
+                        id="claim-password"
+                        required
+                        minLength={6}
+                        autoComplete="new-password"
+                        value={claimNewPassword}
+                        onChange={(e) => setClaimNewPassword(e.target.value)}
+                        onKeyDown={handlePasswordKeyEvent}
+                        onKeyUp={handlePasswordKeyEvent}
+                        placeholder="********"
+                        className={inputBaseClass}
+                      />
                     </div>
                   </div>
                   {isCapsLockOn && (
@@ -1803,12 +1785,13 @@ const ClientPortalApp: React.FC<ClientPortalAppProps> = ({ initialMode = 'client
                         <label htmlFor="reset-code" className="block text-xs font-semibold text-slate-700 mb-1.5">
                           6-Digit Verification Code *
                         </label>
-                        <input
+                        <MaskedLoginInput
                           id="reset-code"
                           required
+                          inputMode="numeric"
                           value={resetCode}
                           onChange={(e) => setResetCode(e.target.value)}
-                          placeholder="123456"
+                          placeholder="******"
                           style={FONT_MONO}
                           className={inputBaseClass}
                         />
@@ -1817,29 +1800,18 @@ const ClientPortalApp: React.FC<ClientPortalAppProps> = ({ initialMode = 'client
                         <label htmlFor="reset-password" className="block text-xs font-semibold text-slate-700 mb-1.5">
                           New Password (6+ chars) *
                         </label>
-                        <div className="relative">
-                          <input
-                            id="reset-password"
-                            type={showResetPassword ? 'text' : 'password'}
-                            required
-                            minLength={6}
-                            autoComplete="new-password"
-                            value={resetNewPassword}
-                            onChange={(e) => setResetNewPassword(e.target.value)}
-                            onKeyDown={handlePasswordKeyEvent}
-                            onKeyUp={handlePasswordKeyEvent}
-                            placeholder="••••••••"
-                            className={`${inputBaseClass} pr-10`}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowResetPassword((v) => !v)}
-                            aria-label={showResetPassword ? 'Hide password' : 'Show password'}
-                            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5"
-                          >
-                            {showResetPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                          </button>
-                        </div>
+                        <MaskedLoginInput
+                          id="reset-password"
+                          required
+                          minLength={6}
+                          autoComplete="new-password"
+                          value={resetNewPassword}
+                          onChange={(e) => setResetNewPassword(e.target.value)}
+                          onKeyDown={handlePasswordKeyEvent}
+                          onKeyUp={handlePasswordKeyEvent}
+                          placeholder="********"
+                          className={inputBaseClass}
+                        />
                       </div>
                     </div>
                   )}

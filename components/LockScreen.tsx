@@ -1,5 +1,6 @@
 import React, { useState, FormEvent } from 'react';
 import { User } from '../types';
+import MaskedLoginInput from './MaskedLoginInput';
 import newLogo from '../src/assets/images/regenerated_image_1794252677377.png';
 const newestAnimatedLogo = '/amp_compliance_cms_logo.png';
 const ehoLogo = '/eho-logo.svg';
@@ -208,9 +209,8 @@ const LockScreen: React.FC<LockScreenProps> = ({
                 <span className="text-[11px] text-slate-400 normal-case font-normal">Enter profile password</span>
               </div>
               <div className="relative">
-                <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="password"
+                <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
+                <MaskedLoginInput
                   id="lock-password"
                   value={password}
                   onChange={(e) => {
@@ -218,7 +218,7 @@ const LockScreen: React.FC<LockScreenProps> = ({
                     setError('');
                   }}
                   className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 bg-slate-50 text-slate-900 text-sm font-medium"
-                  placeholder="Enter your profile password"
+                  placeholder="****"
                   required
                   autoFocus
                 />
